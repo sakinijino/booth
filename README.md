@@ -12,10 +12,7 @@ Real-time simultaneous interpretation client for macOS using Volcano Engine API.
 
 ## Status
 
-✅ **Demo Version Complete** - Core translation pipeline working
-
-⚠️ **Known Issue**: Audio feedback loop (translated audio is recaptured, causing混杂)
-- See [ROADMAP.md](ROADMAP.md) for planned fixes
+✅ **v0.2 - Audio Routing Fixed** - Feedback loop resolved!
 
 ## Prerequisites
 
@@ -94,24 +91,18 @@ cp config.example.json config.json
 
 ### Audio Setup (macOS)
 
-**Current Setup (Manual):**
+**Simple Setup (v0.2+):**
 
-1. **Create Multi-Output Device**:
-   - Open **Audio MIDI Setup** (`/Applications/Utilities/Audio MIDI Setup.app`)
-   - Click **+** button → **Create Multi-Output Device**
-   - Check both:
-     - ✓ BlackHole 2ch (for audio capture)
-     - ✓ Built-in Output (for hearing audio)
-   - Set as **Master Device**: Built-in Output
-
-2. **Configure System Audio**:
+1. **Set System Output to BlackHole**:
    - Open **System Settings** → **Sound**
-   - **Output**: Select "Multi-Output Device"
-   - **Input**: Select "BlackHole 2ch"
+   - **Output**: Select "BlackHole 2ch"
 
-3. **Play audio** from any source (YouTube, Zoom, etc.) - it will be captured
+2. **Run the application** - It will automatically:
+   - Capture original audio from BlackHole
+   - Play translated audio through your built-in speakers/headphones
+   - No feedback loop! 🎉
 
-⚠️ **Important**: This setup captures ALL system audio, including the translated output, causing feedback loops. See [ROADMAP.md](ROADMAP.md) for planned improvements.
+**Note**: You'll only hear the **translated audio** during translation (original audio is captured but not played). The app will remind you to restore your audio output when you exit.
 
 ### Running the Application
 
@@ -229,19 +220,19 @@ uv run pytest
 
 **Solutions**:
 1. Verify BlackHole is installed: `brew list | grep blackhole`
-2. Check **System Settings → Sound → Input** = "BlackHole 2ch"
-3. Ensure audio is actually playing (test with `debug_audio.py`)
-4. Verify Multi-Output Device includes BlackHole
+2. Check **System Settings → Sound → Output** = "BlackHole 2ch"
+3. Ensure audio is actually playing from your source (YouTube, Zoom, etc.)
+4. Test audio routing with `debug_audio.py`
 
 ### No Audio Playback
 
 **Symptoms**: See translation text but no audio
 
 **Solutions**:
-1. Check **System Settings → Sound → Output** = "Multi-Output Device"
-2. Verify Multi-Output Device includes "Built-in Output"
-3. Check volume levels (not muted)
-4. Run with `--debug` to see if audio data is received
+1. Check that your built-in speakers/headphones are working
+2. Verify volume levels (not muted)
+3. Run with `--debug` to see if audio data is received
+4. Check if the app found a valid output device in logs
 
 ### API Connection Errors
 
@@ -258,12 +249,11 @@ uv run pytest
 **Symptoms**: Choppy, distorted, or delayed audio
 
 **Known Issues**:
-- Audio feedback loop (translated audio recaptured) - see [ROADMAP.md](ROADMAP.md)
 - Queue buildup causing delays (API returns faster than playback)
 
-**Temporary Workarounds**:
-- Restart the application periodically
-- Use headphones to monitor original audio separately
+**Workarounds**:
+- Restart the application to clear the queue
+- Check network connectivity to Volcano Engine API
 
 ### Tests Hanging
 
@@ -276,9 +266,9 @@ uv run pytest
 
 ## Known Limitations
 
-1. **Audio Feedback Loop**: Translated audio is recaptured, causing混杂 (planned fix: virtual audio device)
-2. **Manual Audio Setup**: Requires manual Multi-Output Device configuration (planned: auto-switching)
-4. **No GUI**: CLI only (planned for future versions)
+1. **Manual System Output**: Still requires manually setting system output to BlackHole 2ch
+2. **No Original Audio**: You only hear translation (original audio is captured but not played)
+3. **No GUI**: CLI only (planned for future versions)
 
 See [ROADMAP.md](ROADMAP.md) for planned improvements.
 

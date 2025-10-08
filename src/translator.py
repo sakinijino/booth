@@ -5,6 +5,7 @@ import logging
 from typing import Optional
 
 from src.audio_capture import AudioCapture, AudioCaptureError
+from src.audio_device_manager import AudioDeviceError, AudioDeviceManager
 from src.audio_player import AudioPlayer, AudioPlayerError
 from src.config import Config
 from src.python_protogen.common.events_pb2 import Type  # type: ignore[attr-defined]
@@ -33,6 +34,7 @@ class Translator:
         self.client: Optional[VolcanoClient] = None
         self.capture: Optional[AudioCapture] = None
         self.player: Optional[AudioPlayer] = None
+        self.device_manager: Optional[AudioDeviceManager] = None
         self.is_running: bool = False
         self._translation_task: Optional[asyncio.Task] = None
         self._audio_queue: asyncio.Queue = asyncio.Queue()
@@ -50,23 +52,36 @@ class Translator:
         try:
             logger.info("Starting translation pipeline...")
 
+            # Setup audio device routing
+            self.device_manager = AudioDeviceManager()
+            self.device_manager.setup_translation_routing()
+
+            # Get device IDs
+            blackhole_id = self.device_manager.get_blackhole_device_id()
+            output_id = self.device_manager.get_output_device_id()
+
             # Initialize Volcano API client
             self.client = VolcanoClient(self.config)
             await self.client.connect()
             await self.client.start_session()
 
-            # Initialize audio capture
-            self.capture = AudioCapture()
+            # Initialize audio capture with BlackHole
+            self.capture = AudioCapture(device_id=blackhole_id)
             self.capture.start()
 
-            # Initialize audio player
-            self.player = AudioPlayer()
+            # Initialize audio player with non-BlackHole output
+            self.player = AudioPlayer(device_id=output_id)
             self.player.start()
 
             self.is_running = True
             logger.info("Translation pipeline started successfully")
 
-        except (VolcanoClientError, AudioCaptureError, AudioPlayerError) as e:
+        except (
+            VolcanoClientError,
+            AudioCaptureError,
+            AudioPlayerError,
+            AudioDeviceError,
+        ) as e:
             logger.error(f"Failed to start translation pipeline: {e}")
             await self.stop()
             raise TranslatorError(f"Failed to start translator: {e}")
@@ -98,6 +113,10 @@ class Translator:
             except Exception as e:
                 logger.warning(f"Error disconnecting client: {e}")
 
+        # Restore audio device configuration
+        if self.device_manager:
+            self.device_manager.restore_original_configuration()
+
         logger.info("Translation pipeline stopped")
 
     async def _send_audio_chunk(self, audio_chunk: bytes) -> None:
@@ -117,7 +136,9 @@ class Translator:
                 response = await self.client._receive_response()
 
                 logger.debug(
-                    f"Received response: event={response.event}, has_data={len(response.data) if response.data else 0}, text={response.text if response.text else 'None'}"
+                    f"Received response: event={response.event}, "
+                    f"has_data={len(response.data) if response.data else 0}, "
+                    f"text={response.text if response.text else 'None'}"
                 )
 
                 # Event 350 = TTSSentenceStart - start accumulating
@@ -133,7 +154,8 @@ class Translator:
                 ):
                     self._current_sentence_audio.append(response.data)
                     logger.debug(
-                        f"Accumulated audio chunk: {len(response.data)} bytes (total chunks: {len(self._current_sentence_audio)})"
+                        f"Accumulated audio chunk: {len(response.data)} bytes "
+                        f"(total chunks: {len(self._current_sentence_audio)})"
                     )
 
                 # Event 351 = TTSSentenceEnd - queue complete sentence
@@ -142,16 +164,32 @@ class Translator:
                         # Concatenate all chunks into complete Ogg file
                         complete_audio = b"".join(self._current_sentence_audio)
                         logger.debug(
-                            f"Sentence complete, queueing {len(complete_audio)} bytes from {len(self._current_sentence_audio)} chunks"
+                            f"Sentence complete, queueing {len(complete_audio)} "
+                            f"bytes from {len(self._current_sentence_audio)} chunks"
                         )
                         await self._audio_queue.put(complete_audio)
                         self._current_sentence_audio = []
 
-                # Log translation text
+                # Log translation text (only complete sentences in non-debug mode)
                 if response.text:
-                    logger.info(
-                        f"📝 Translation (event={response.event}): {response.text}"
-                    )
+                    # Event 652 = SourceSubtitleEnd (original complete sentence)
+                    # Event 655 = TranslationSubtitleEnd (translated complete)
+                    if response.event in (
+                        Type.SourceSubtitleEnd,
+                        Type.TranslationSubtitleEnd,
+                    ):
+                        # Always show complete sentences
+                        event_name = (
+                            "Original"
+                            if response.event == Type.SourceSubtitleEnd
+                            else "Translation"
+                        )
+                        logger.info(f"📝 {event_name}: {response.text}")
+                    else:
+                        # Show partial results only in debug mode
+                        logger.debug(
+                            f"📝 Partial (event={response.event}): {response.text}"
+                        )
 
         except asyncio.CancelledError:
             logger.debug("Receive task cancelled")

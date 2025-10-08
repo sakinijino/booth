@@ -1,0 +1,11 @@
+# Ruff configuration
+# https://docs.astral.sh/ruff/
+
+[lint]
+# Enable import sorting checks but allow selective disabling
+select = ["E", "F", "I"]
+ignore = []
+
+[lint.per-file-ignores]
+# Disable import sorting for volcano_client.py due to protobuf dependency order requirements
+"src/volcano_client.py" = ["I001"]

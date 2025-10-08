@@ -24,37 +24,6 @@ This document outlines the planned development roadmap for rt_translate.
 
 ## Upcoming Versions
 
-### v0.2 - Audio Routing Fix (High Priority)
-
-**Goal**: Fix audio feedback loop issue
-
-**Tasks:**
-
-1. **Virtual Audio Device Solution** 🎯
-   - Research approaches:
-     - Option A: Create custom virtual audio device (like Zoom/Teams)
-     - Option B: Use loopback audio with selective routing
-   - Compare approaches (complexity, reliability, performance)
-   - Implement chosen solution
-
-2. **Automatic Audio Device Management**
-   - Detect and save current audio device on startup
-   - Auto-switch to appropriate devices for translation
-   - Restore original devices on exit
-   - Handle device failures gracefully
-
-3. **Improved Audio Pipeline**
-   - Separate input and output audio streams
-   - Implement audio stream tagging/filtering
-   - Prevent translated audio from being recaptured
-
-**Success Criteria:**
-- ✅ No audio feedback loop (clean translations)
-- ✅ Auto device switching (no manual setup)
-- ✅ Original audio + translation playback without interference
-
----
-
 ### v0.3 - GUI Development (High Priority)
 
 **Goal**: Replace CLI with modern GUI interface

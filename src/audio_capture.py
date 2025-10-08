@@ -25,23 +25,40 @@ class AudioCapture:
     DTYPE = np.int16
     BLOCKSIZE = 1600  # 100ms at 16kHz
 
-    def __init__(self):
-        """Initialize the audio capture"""
+    def __init__(self, device_id: Optional[int] = None):
+        """
+        Initialize the audio capture
+
+        Args:
+            device_id: Input device ID (None for auto-detection of BlackHole)
+        """
         self.stream: Optional[sd.InputStream] = None
         self.is_capturing: bool = False
         self.audio_queue: asyncio.Queue = asyncio.Queue()
         self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._device_id: Optional[int] = device_id
 
     def start(self, device: Optional[int] = None) -> None:
         """
         Start audio capture
 
         Args:
-            device: Input device index (None for default)
+            device: Input device index (overrides device_id from __init__)
 
         Raises:
             AudioCaptureError: If failed to start capture
         """
+        # Use provided device, or fall back to __init__ device_id,
+        # or auto-detect BlackHole
+        target_device = device if device is not None else self._device_id
+
+        if target_device is None:
+            # Auto-detect BlackHole
+            target_device = self._find_blackhole_device()
+            if target_device is None:
+                logger.warning("BlackHole not found, using default device")
+
+        logger.info(f"Starting audio capture with device ID: {target_device}")
         try:
             # Capture the current event loop for thread-safe queue operations
             try:
@@ -52,7 +69,7 @@ class AudioCapture:
 
             # Open input stream
             self.stream = sd.InputStream(
-                device=device,
+                device=target_device,
                 samplerate=self.SAMPLE_RATE,
                 channels=self.CHANNELS,
                 dtype=self.DTYPE,
@@ -63,7 +80,8 @@ class AudioCapture:
 
             self.is_capturing = True
             logger.info(
-                f"Audio capture started (rate={self.SAMPLE_RATE}Hz, channels={self.CHANNELS})"
+                f"Audio capture started "
+                f"(rate={self.SAMPLE_RATE}Hz, channels={self.CHANNELS})"
             )
 
         except Exception as e:
@@ -151,6 +169,25 @@ class AudioCapture:
 
         except asyncio.TimeoutError:
             raise AudioCaptureError(f"Timeout waiting for audio data ({timeout}s)")
+
+    def _find_blackhole_device(self) -> Optional[int]:
+        """
+        Find BlackHole device ID
+
+        Returns:
+            Device ID or None if not found
+        """
+        try:
+            devices = sd.query_devices()
+            for idx, device in enumerate(devices):
+                if "BlackHole" in device["name"] and device["max_input_channels"] > 0:
+                    logger.info(f"Found BlackHole device: {device['name']} (id={idx})")
+                    return idx
+            logger.warning("BlackHole device not found")
+            return None
+        except Exception as e:
+            logger.error(f"Error finding BlackHole device: {e}")
+            return None
 
     def get_audio_config(self) -> Dict[str, any]:  # type: ignore[valid-type]
         """

@@ -24,10 +24,16 @@ class AudioPlayer:
     SAMPLE_RATE = 24000
     CHANNELS = 1
 
-    def __init__(self):
-        """Initialize the audio player"""
+    def __init__(self, device_id: Optional[int] = None):
+        """
+        Initialize the audio player
+
+        Args:
+            device_id: Output device ID (None for default, excludes BlackHole)
+        """
         self.stream: Optional[sd.OutputStream] = None
         self.is_playing: bool = False
+        self._device_id: Optional[int] = device_id
 
     def start(self) -> None:
         """
@@ -36,16 +42,27 @@ class AudioPlayer:
         Raises:
             AudioPlayerError: If failed to start audio stream
         """
+        # Use provided device_id or find a non-BlackHole output device
+        target_device = self._device_id
+        if target_device is None:
+            target_device = self._find_output_device()
+
+        logger.info(f"Starting audio player with device ID: {target_device}")
+
         try:
             # Open output stream
             self.stream = sd.OutputStream(
-                samplerate=self.SAMPLE_RATE, channels=self.CHANNELS, dtype=np.int16
+                device=target_device,
+                samplerate=self.SAMPLE_RATE,
+                channels=self.CHANNELS,
+                dtype=np.int16,
             )
             self.stream.start()
 
             self.is_playing = True
             logger.info(
-                f"Audio player started (rate={self.SAMPLE_RATE}Hz, channels={self.CHANNELS})"
+                f"Audio player started "
+                f"(rate={self.SAMPLE_RATE}Hz, channels={self.CHANNELS})"
             )
 
         except Exception as e:
@@ -128,6 +145,47 @@ class AudioPlayer:
 
         # Play PCM audio
         self.stream.write(audio_array)
+
+    def _find_output_device(self) -> Optional[int]:
+        """
+        Find suitable output device (excluding BlackHole)
+
+        Returns:
+            Device ID or None for default
+        """
+        try:
+            devices = sd.query_devices()
+            default_output = sd.query_devices(kind="output")
+
+            # Check if default output is BlackHole
+            if "BlackHole" in default_output["name"]:
+                logger.warning(
+                    f"Default output is BlackHole ({default_output['name']}), "
+                    "searching for alternative..."
+                )
+
+                # Find first non-BlackHole output device
+                for idx, device in enumerate(devices):
+                    if (
+                        device["max_output_channels"] > 0
+                        and "BlackHole" not in device["name"]
+                    ):
+                        logger.info(
+                            f"Using alternative output device: "
+                            f"{device['name']} (id={idx})"
+                        )
+                        return idx
+
+                logger.warning(
+                    "No non-BlackHole output found, "
+                    "translation audio may not be audible"
+                )
+
+            return None  # Use default
+
+        except Exception as e:
+            logger.error(f"Error finding output device: {e}")
+            return None
 
     def get_audio_config(self) -> Dict[str, any]:  # type: ignore[valid-type]
         """

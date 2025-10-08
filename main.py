@@ -55,10 +55,14 @@ async def run_translator(config: Config) -> int:
         logger.info("=" * 60)
         logger.info(f"Translation: {config.source_language} → {config.target_language}")
         logger.info(f"Mode: {config.mode}")
-        logger.info("Press Ctrl+C to stop")
+        logger.info("")
+        logger.info("SETUP INSTRUCTIONS:")
+        logger.info("  1. Set System Settings → Sound → Output to 'BlackHole 2ch'")
+        logger.info("  2. Translation audio will play through your built-in speakers")
+        logger.info("  3. Press Ctrl+C to stop")
         logger.info("=" * 60)
 
-        # Start translator
+        # Start translator (includes device management)
         await translator.start()
 
         # Create three concurrent tasks

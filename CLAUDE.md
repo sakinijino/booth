@@ -8,16 +8,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ### Current Status
 
-✅ **Demo Version Complete** (v0.1)
+✅ **v0.2 - Audio Routing Fixed**
 - Core translation pipeline working
 - Audio capture from system via BlackHole
 - Real-time translation via Volcano Engine API
 - Audio playback of translations
-
-⚠️ **Known Issue**: Audio feedback loop
-- BlackHole captures ALL system output, including translated audio
-- Translated audio gets re-translated → 混杂 (mixed languages)
-- See [ROADMAP.md](ROADMAP.md) for planned fix
+- **Audio feedback loop RESOLVED** - separate input/output devices
+- Automatic device detection and management
 
 ### Key Features
 - Capture system audio from any source (browser, video conferencing apps, etc.)
@@ -62,20 +59,34 @@ if response.response_meta.SessionID:
   - Event 352 (TTSResponse) → accumulate audio chunks
   - Event 351 (TTSSentenceEnd) → join chunks and queue complete sentence
 
+**Audio Device Manager** (`src/audio_device_manager.py`):
+- Detects BlackHole and system audio devices
+- Manages device routing to prevent feedback
+- Saves and restores user audio configuration
+- Key methods:
+  - `detect_devices()` - Find BlackHole and output devices
+  - `setup_translation_routing()` - Configure for translation
+  - `get_blackhole_device_id()` - Get BlackHole device ID
+  - `get_output_device_id()` - Get non-BlackHole output ID
+
 **Audio Capture** (`src/audio_capture.py`):
 - Captures system audio via BlackHole virtual device
 - 16kHz mono PCM format (Volcano API requirement)
 - Uses sounddevice for cross-platform compatibility
-- Auto-detects BlackHole device or falls back to default
+- **Auto-detects BlackHole device** (v0.2+)
+- Accepts device_id in constructor for explicit routing
 
 **Audio Player** (`src/audio_player.py`):
 - Decodes Ogg Opus to PCM using FFmpeg
 - 24kHz mono output (Volcano API format)
 - Async playback using run_in_executor
+- **Excludes BlackHole from output** to prevent feedback (v0.2+)
+- Accepts device_id in constructor for explicit routing
 - Key methods:
   - `play(opus_data)` - Async decode and play
   - `_decode_opus()` - FFmpeg Ogg Opus → PCM
   - `_play_pcm()` - Output PCM to sounddevice
+  - `_find_output_device()` - Find non-BlackHole output
 
 **Configuration** (`src/config.py`):
 - JSON-based configuration
@@ -192,17 +203,21 @@ Example `config.json`:
 
 ```
 src/
-├── config.py              # Configuration management
-├── volcano_client.py      # Volcano API WebSocket client
-├── translator.py          # Translation pipeline coordinator
-├── audio_capture.py       # System audio capture (BlackHole)
-├── audio_player.py        # Audio playback (Opus decode)
-└── python_protogen/       # Protobuf generated code
+├── config.py                 # Configuration management
+├── volcano_client.py         # Volcano API WebSocket client
+├── translator.py             # Translation pipeline coordinator
+├── audio_device_manager.py   # Audio device detection & routing (v0.2+)
+├── audio_capture.py          # System audio capture (BlackHole)
+├── audio_player.py           # Audio playback (Opus decode)
+└── python_protogen/          # Protobuf generated code
     ├── common/
-    │   ├── events_pb2.py  # Event type definitions
-    │   └── rpcmeta_pb2.py # RPC metadata
-    └── products/understanding/ast/
-        └── ast_service_pb2.py  # TranslateRequest/Response
+    │   ├── events_pb2.py     # Event type definitions
+    │   └── rpcmeta_pb2.py    # RPC metadata
+    └── products/understanding/
+        ├── base/
+        │   └── au_base_pb2.py  # Base types
+        └── ast/
+            └── ast_service_pb2.py  # TranslateRequest/Response
 ```
 
 Maintain clear separation between:
@@ -216,12 +231,13 @@ Maintain clear separation between:
 
 ```
 tests/
-├── test_config.py         # Configuration loading/validation
-├── test_volcano_client.py # API client operations (mocked)
-├── test_audio_capture.py  # Audio capture functionality
-├── test_audio_player.py   # Audio playback (mocked FFmpeg)
-├── test_translator.py     # Translation coordinator
-└── test_main.py          # CLI interface
+├── test_config.py               # Configuration loading/validation
+├── test_volcano_client.py       # API client operations (mocked)
+├── test_audio_device_manager.py # Device detection & routing (v0.2+)
+├── test_audio_capture.py        # Audio capture functionality
+├── test_audio_player.py         # Audio playback (mocked FFmpeg)
+├── test_translator.py           # Translation coordinator
+└── test_main.py                 # CLI interface
 ```
 
 ### Running Tests
@@ -303,20 +319,30 @@ uv run pytest --timeout=10
    uv run python test_connection.py
    ```
 
-### Troubleshooting Audio Feedback
+### Audio Routing Architecture (v0.2+)
 
-**Current issue**: Translated audio is recaptured by BlackHole
+**Problem Solved**: Audio feedback loop eliminated
 
-**Symptoms**:
-- 中英混杂 (mixed Chinese/English)
-- Translation gets progressively worse
-- API translates its own output
+**New Architecture**:
+```
+System Audio → BlackHole (system output)
+                ↓
+        AudioCapture (input from BlackHole)
+                ↓
+        Volcano API Translation
+                ↓
+        AudioPlayer (output to Built-in Output, NOT BlackHole)
+                ↓
+        User hears translation only
+```
 
-**Temporary workaround**:
-- Restart application periodically
-- Use headphones for monitoring
+**Key Features**:
+- AudioDeviceManager detects and configures devices
+- AudioCapture forced to use BlackHole
+- AudioPlayer excludes BlackHole from output
+- No more 中英混杂 (mixed languages)!
 
-**Planned fix**: See [ROADMAP.md](ROADMAP.md)
+**Trade-off**: User only hears translated audio (original is captured but not played)
 
 ## Important Implementation Details
 
@@ -376,10 +402,14 @@ done, pending = await asyncio.wait(
 
 See [ROADMAP.md](ROADMAP.md) for planned features:
 
-**High Priority**:
-1. Fix audio feedback loop (virtual audio device solution)
-2. Automatic audio device management
-3. GUI interface (PyQt/Electron)
+**Completed in v0.2**:
+- ✅ Audio feedback loop fixed
+- ✅ Automatic device detection
+
+**High Priority (v0.3+)**:
+1. Fully automatic system audio switching (currently manual)
+2. GUI interface (PyQt/Electron)
+3. Option to hear both original + translation
 
 **Medium Priority**:
 - Translation history/export

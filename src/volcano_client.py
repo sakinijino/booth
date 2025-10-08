@@ -8,11 +8,20 @@ import websockets
 from websockets import Headers
 
 from src.config import Config
+
+# Import protobuf files in dependency order to avoid descriptor pool errors
+# IMPORTANT: These imports must be in this specific order to avoid protobuf errors
+# ruff: noqa: I001
+# isort: off
+from src.python_protogen.common import rpcmeta_pb2  # type: ignore[attr-defined]  # noqa: F401
 from src.python_protogen.common.events_pb2 import Type  # type: ignore[attr-defined]
+from src.python_protogen.products.understanding.base import au_base_pb2  # type: ignore[attr-defined]  # noqa: F401
 from src.python_protogen.products.understanding.ast.ast_service_pb2 import (  # type: ignore[attr-defined]
     TranslateRequest,
     TranslateResponse,
 )
+
+# isort: on
 
 logger = logging.getLogger(__name__)
 
@@ -78,7 +87,8 @@ class VolcanoClient:
 
             self.log_id = self.connection.response.headers.get("X-Tt-Logid")
             logger.info(
-                f"Connected to Volcano Engine (logid={self.log_id}, conn_id={self.conn_id})"
+                f"Connected to Volcano Engine "
+                f"(logid={self.log_id}, conn_id={self.conn_id})"
             )
 
         except Exception as e:
