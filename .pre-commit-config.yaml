@@ -43,3 +43,4 @@ repos:
     hooks:
       - id: mypy
         args: [--ignore-missing-imports, --allow-untyped-calls, --no-strict-optional]
+        exclude: ^src/python_protogen/

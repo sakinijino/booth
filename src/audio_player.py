@@ -1,0 +1,152 @@
+"""Audio player for translated audio output"""
+
+import asyncio
+import logging
+from typing import Dict, Optional
+
+import ffmpeg
+import numpy as np
+import sounddevice as sd
+
+logger = logging.getLogger(__name__)
+
+
+class AudioPlayerError(Exception):
+    """Raised when there's an error with audio playback"""
+
+    pass
+
+
+class AudioPlayer:
+    """Plays translated audio received from Volcano Engine"""
+
+    # Audio configuration matching Volcano Engine output
+    SAMPLE_RATE = 24000
+    CHANNELS = 1
+
+    def __init__(self):
+        """Initialize the audio player"""
+        self.stream: Optional[sd.OutputStream] = None
+        self.is_playing: bool = False
+
+    def start(self) -> None:
+        """
+        Start the audio player and open output stream
+
+        Raises:
+            AudioPlayerError: If failed to start audio stream
+        """
+        try:
+            # Open output stream
+            self.stream = sd.OutputStream(
+                samplerate=self.SAMPLE_RATE, channels=self.CHANNELS, dtype=np.int16
+            )
+            self.stream.start()
+
+            self.is_playing = True
+            logger.info(
+                f"Audio player started (rate={self.SAMPLE_RATE}Hz, channels={self.CHANNELS})"
+            )
+
+        except Exception as e:
+            logger.error(f"Failed to start audio player: {e}")
+            raise AudioPlayerError(f"Failed to start audio player: {e}")
+
+    def stop(self) -> None:
+        """Stop the audio player and close streams"""
+        if not self.is_playing:
+            return
+
+        try:
+            if self.stream:
+                self.stream.stop()
+                self.stream.close()
+                self.stream = None
+
+            self.is_playing = False
+            logger.info("Audio player stopped")
+
+        except Exception as e:
+            logger.error(f"Error stopping audio player: {e}")
+
+    async def play(self, opus_data: bytes) -> None:
+        """
+        Play opus-encoded audio data (non-blocking)
+
+        Args:
+            opus_data: Ogg Opus-encoded audio bytes
+
+        Raises:
+            AudioPlayerError: If player not started or decode fails
+        """
+        if not self.is_playing or not self.stream:
+            raise AudioPlayerError("Audio player not started")
+
+        try:
+            # Decode ogg_opus to PCM using ffmpeg (run in executor to avoid blocking)
+            loop = asyncio.get_event_loop()
+            pcm_data = await loop.run_in_executor(None, self._decode_opus, opus_data)
+
+            # Play PCM audio (run in executor to avoid blocking)
+            await loop.run_in_executor(None, self._play_pcm, pcm_data)
+
+        except Exception as e:
+            logger.error(f"Failed to decode/play audio: {e}")
+            raise AudioPlayerError(f"Failed to decode audio: {e}")
+
+    def _decode_opus(self, opus_data: bytes) -> bytes:
+        """Decode Ogg Opus to PCM (synchronous helper)"""
+        process = (
+            ffmpeg.input("pipe:", format="ogg")
+            .output(
+                "pipe:",
+                format="s16le",
+                acodec="pcm_s16le",
+                ac=self.CHANNELS,
+                ar=self.SAMPLE_RATE,
+            )
+            .run_async(pipe_stdin=True, pipe_stdout=True, pipe_stderr=True)
+        )
+
+        # Send opus data and get PCM output
+        pcm_data, stderr = process.communicate(input=opus_data)
+
+        if process.returncode != 0:
+            error_msg = stderr.decode() if stderr else "Unknown error"
+            raise Exception(f"ffmpeg decode failed: {error_msg}")
+
+        return pcm_data
+
+    def _play_pcm(self, pcm_data: bytes) -> None:
+        """Play PCM audio (synchronous helper)"""
+        # Convert to numpy array
+        audio_array = np.frombuffer(pcm_data, dtype=np.int16)
+
+        # Reshape for channels if needed
+        if self.CHANNELS > 1:
+            audio_array = audio_array.reshape(-1, self.CHANNELS)
+
+        # Play PCM audio
+        self.stream.write(audio_array)
+
+    def get_audio_config(self) -> Dict[str, any]:  # type: ignore[valid-type]
+        """
+        Get audio configuration parameters
+
+        Returns:
+            Dictionary with audio config
+        """
+        return {
+            "format": "ogg_opus",
+            "sample_rate": self.SAMPLE_RATE,
+            "channels": self.CHANNELS,
+        }
+
+    def __enter__(self):
+        """Context manager entry"""
+        self.start()
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        """Context manager exit"""
+        self.stop()
