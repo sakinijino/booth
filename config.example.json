@@ -1,8 +1,0 @@
-{
-  "app_key": "your_app_key_here",
-  "access_key": "your_access_key_here",
-  "resource_id": "your_resource_id_here",
-  "source_language": "en",
-  "target_language": "zh",
-  "mode": "s2s"
-}

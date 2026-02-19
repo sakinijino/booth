@@ -1,1 +1,1 @@
-"""Test suite for RT Translate"""
+"""Test suite for Booth"""

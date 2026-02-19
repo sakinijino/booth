@@ -50,7 +50,7 @@ class TestConfig:
         }
         config_file.write_text(json.dumps(config_data))
 
-        with pytest.raises(ConfigError, match="Missing required field"):
+        with pytest.raises(ConfigError, match="cannot be empty"):
             Config.load(config_file)
 
     def test_empty_field_values(self, tmp_path):

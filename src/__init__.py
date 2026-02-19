@@ -1,1 +1,1 @@
-"""RT Translate - Real-time translation client"""
+"""Booth - Real-time simultaneous interpretation client"""

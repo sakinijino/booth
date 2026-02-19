@@ -2,9 +2,15 @@
 """Simple test script to verify connection to Volcano Engine API"""
 import asyncio
 import logging
+import sys
 from pathlib import Path
 
-from src.config import Config, ConfigError
+# Ensure project root is in sys.path when run as a script
+_ROOT = Path(__file__).resolve().parent.parent
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+from src.config import CONFIG_PATH, Config, ConfigError
 from src.volcano_client import VolcanoClient, VolcanoClientError
 
 # Configure logging
@@ -18,7 +24,7 @@ async def test_connection():
     """Test basic connection and session management"""
     try:
         # Load configuration
-        config_path = Path("config.json")
+        config_path = CONFIG_PATH
         logger.info(f"Loading configuration from {config_path}")
         config = Config.load(config_path)
         logger.info("Configuration loaded successfully")
@@ -76,7 +82,7 @@ if __name__ == "__main__":
 
     logger.info("=" * 60)
     if success:
-        logger.info("✓ All tests passed")
+        logger.info("All tests passed")
     else:
-        logger.error("✗ Tests failed")
+        logger.error("Tests failed")
     logger.info("=" * 60)

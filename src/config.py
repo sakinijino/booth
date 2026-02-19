@@ -1,8 +1,10 @@
-"""Configuration management for RT Translate"""
+"""Configuration management for Booth"""
 
 import json
 from dataclasses import dataclass
 from pathlib import Path
+
+CONFIG_PATH = Path.home() / ".booth" / "config.json"
 
 
 class ConfigError(Exception):
@@ -13,58 +15,48 @@ class ConfigError(Exception):
 
 @dataclass
 class Config:
-    """Application configuration"""
+    """Application configuration — shared by CLI and GUI engine"""
 
-    app_key: str
-    access_key: str
-    resource_id: str
+    app_key: str = ""
+    access_key: str = ""
+    resource_id: str = "volc.service_type.10053"
     ws_url: str = "wss://openspeech.bytedance.com/api/v4/ast/v2/translate"
     source_language: str = "en"
     target_language: str = "zh"
-    mode: str = "s2s"  # speech-to-speech
+    mode: str = "s2s"
+
+    def is_valid(self) -> bool:
+        """Return True if all required API credentials are filled."""
+        return bool(
+            self.app_key.strip()
+            and self.access_key.strip()
+            and self.resource_id.strip()
+        )
 
     @classmethod
-    def load(cls, config_path: Path) -> "Config":
-        """
-        Load configuration from a JSON file
-
-        Args:
-            config_path: Path to the configuration file
-
-        Returns:
-            Config instance
+    def load(cls, config_path: Path = CONFIG_PATH) -> "Config":
+        """Load and validate configuration from a JSON file.
 
         Raises:
-            ConfigError: If file doesn't exist, JSON is invalid, or required fields are missing
+            ConfigError: if the file is missing, invalid JSON, or required
+                         fields (app_key, access_key, resource_id) are empty.
         """
         if not config_path.exists():
-            raise ConfigError(f"Config file not found: {config_path}")
+            raise ConfigError(
+                f"Config file not found: {config_path}\n"
+                "Run the GUI app to configure credentials, or create the file manually."
+            )
 
         try:
-            with open(config_path, "r") as f:
+            with open(config_path) as f:
                 data = json.load(f)
         except json.JSONDecodeError as e:
             raise ConfigError(f"Invalid JSON in config file: {e}")
 
-        # Validate required fields
-        required_fields = ["app_key", "access_key", "resource_id"]
-        for field in required_fields:
-            if field not in data:
-                raise ConfigError(f"Missing required field: {field}")
-            if (
-                not data[field]
-                or not isinstance(data[field], str)
-                or not data[field].strip()
-            ):
+        config = cls(**{k: v for k, v in data.items() if k in cls.__dataclass_fields__})
+
+        for field in ("app_key", "access_key", "resource_id"):
+            if not getattr(config, field).strip():
                 raise ConfigError(f"Field '{field}' cannot be empty")
 
-        # Create config with defaults for optional fields
-        return cls(
-            app_key=data["app_key"],
-            access_key=data["access_key"],
-            resource_id=data["resource_id"],
-            ws_url=data.get("ws_url", cls.ws_url),
-            source_language=data.get("source_language", cls.source_language),
-            target_language=data.get("target_language", cls.target_language),
-            mode=data.get("mode", cls.mode),
-        )
+        return config

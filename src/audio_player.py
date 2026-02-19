@@ -144,6 +144,9 @@ class AudioPlayer:
             audio_array = audio_array.reshape(-1, self.CHANNELS)
 
         # Play PCM audio
+        assert (
+            self.stream is not None
+        ), "AudioPlayer.start() must be called before play()"
         self.stream.write(audio_array)
 
     def _find_output_device(self) -> Optional[int]:

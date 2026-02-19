@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""RT Translate - Real-time translation client"""
+"""Booth - Real-time translation client (CLI mode)"""
 import argparse
 import asyncio
 import logging
@@ -7,7 +7,12 @@ import signal
 import sys
 from pathlib import Path
 
-from src.config import Config, ConfigError
+# Ensure project root is in sys.path when run as a script
+_ROOT = Path(__file__).resolve().parent.parent
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+from src.config import CONFIG_PATH, Config, ConfigError
 from src.translator import Translator, TranslatorError
 
 # Configure logging
@@ -51,7 +56,7 @@ async def run_translator(config: Config) -> int:
 
     try:
         logger.info("=" * 60)
-        logger.info("RT Translate - Real-time Translation Client")
+        logger.info("Booth - Real-time Translation Client")
         logger.info("=" * 60)
         logger.info(f"Translation: {config.source_language} → {config.target_language}")
         logger.info(f"Mode: {config.mode}")
@@ -107,14 +112,14 @@ async def run_translator(config: Config) -> int:
 def main():
     """Main entry point"""
     parser = argparse.ArgumentParser(
-        description="RT Translate - Real-time translation client for macOS",
+        description="Booth - Real-time translation client for macOS",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  # Use default config.json
+  # Use default config (~/.booth/config.json)
   %(prog)s
 
-  # Specify config file
+  # Specify config file explicitly
   %(prog)s --config /path/to/config.json
 
   # Override language direction
@@ -128,8 +133,8 @@ Examples:
     parser.add_argument(
         "--config",
         type=Path,
-        default=Path("config.json"),
-        help="Path to configuration file (default: config.json)",
+        default=CONFIG_PATH,
+        help=f"Path to configuration file (default: {CONFIG_PATH})",
     )
 
     parser.add_argument(

@@ -123,6 +123,7 @@ class Translator:
         """Send audio chunk to API without waiting for response"""
         try:
             logger.debug(f"Sending audio chunk: {len(audio_chunk)} bytes")
+            assert self.client is not None
             await self.client.send_audio_chunk(audio_chunk)
         except Exception as e:
             logger.error(f"Error sending audio chunk: {e}")
@@ -131,6 +132,7 @@ class Translator:
     async def _receive_responses(self) -> None:
         """Continuously receive translation responses and queue audio"""
         try:
+            assert self.client is not None
             while self.is_running:
                 # Receive translation response
                 response = await self.client._receive_response()
@@ -210,6 +212,7 @@ class Translator:
                     logger.info(
                         f"🔊 Playing translated audio ({len(audio_data)} bytes)"
                     )
+                    assert self.player is not None
                     await self.player.play(audio_data)
 
                 except asyncio.TimeoutError:
@@ -227,6 +230,7 @@ class Translator:
         logger.info("Starting audio capture loop...")
 
         try:
+            assert self.capture is not None
             while self.is_running:
                 try:
                     # Capture audio chunk with timeout

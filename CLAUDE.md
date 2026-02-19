@@ -1,193 +1,303 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+本文件为 Claude Code 提供项目导航和开发规范。
 
-## Project Overview
+---
 
-**rt_translate** is a macOS real-time simultaneous interpretation client that captures system audio (e.g., YouTube videos, Feishu meetings) and provides live translation using the Volcano Engine API.
+## 项目概述
 
-### Current Status
+**Booth** 是一款 macOS 实时同声传译客户端，捕获系统音频（YouTube、飞书、Zoom 等任意应用），通过火山引擎 AST API 进行翻译，并以语音形式播放译文。
 
-✅ **v0.2 - Audio Routing Fixed**
-- Core translation pipeline working
-- Audio capture from system via BlackHole
-- Real-time translation via Volcano Engine API
-- Audio playback of translations
-- **Audio feedback loop RESOLVED** - separate input/output devices
-- Automatic device detection and management
+**当前状态：v0.2**
+- ✅ 核心翻译流水线（音频捕获 → API 翻译 → 音频播放）
+- ✅ macOS Dock GUI（PySide6 + qasync）
+- ✅ 音频反馈回路已修复（输入/输出设备隔离）
+- ✅ 自动设备检测
 
-### Key Features
-- Capture system audio from any source (browser, video conferencing apps, etc.)
-- Real-time translation via Volcano Engine API (English ↔ Chinese)
-- Live audio playback of translations
-- CLI-based interface (v1)
+---
 
-## Architecture
+## 架构：三层设计
 
-The codebase follows a **layered architecture** to support future GUI integration:
+```
+┌─────────────────────────────┐
+│     界面层 (gui/ + app.py)  │  PySide6 菜单栏 GUI / scripts/cli.py
+├─────────────────────────────┤
+│   核心层 (src/translator)   │  翻译流水线协调器
+├─────────────────────────────┤
+│   API 层 (src/volcano_*)    │  火山引擎 WebSocket 客户端
+└─────────────────────────────┘
+```
 
-### 1. API Layer
-**File**: `src/volcano_client.py`
+**原则**：`src/` 不依赖 `gui/`，两层完全解耦。
 
-- WebSocket client for Volcano Engine AST API
-- Protobuf message serialization/deserialization
-- Session management (connect → start session → send audio → receive responses → end session)
-- Key methods:
-  - `connect()` - Establish WebSocket connection
-  - `start_session()` - Initialize translation session
-  - `send_audio_chunk()` - Send audio data
-  - `_receive_response()` - Receive translation responses
-  - `end_session()` - Clean shutdown
+---
 
-**Important**: Session ID handling
+## 文件结构
+
+```
+app.py                          # GUI 入口，main() 函数
+scripts/
+├── cli.py                      # CLI 入口（无界面模式）
+├── test_connection.py          # 手动测试 API 连通性
+└── debug_audio.py              # 手动调试音频捕获
+src/
+├── config.py                   # Config 数据类，从 JSON 加载
+├── volcano_client.py           # VolcanoClient：WebSocket + Protobuf
+├── translator.py               # Translator：协调三个并发 asyncio 任务
+├── audio_capture.py            # AudioCapture：从 BlackHole 录音（16kHz mono）
+├── audio_player.py             # AudioPlayer：FFmpeg 解码 Ogg Opus，sounddevice 播放
+├── audio_device_manager.py     # AudioDeviceManager：检测设备、防回路路由
+└── python_protogen/            # Protobuf 生成代码（勿手动修改）
+gui/
+├── controller.py               # BoothApp：组装所有 GUI 组件
+├── state.py                    # AppConfig（继承 Config）+ StateManager
+├── translator_bridge.py        # TranslatorBridge：async ↔ Qt 信号桥
+├── tray_icon.py                # 菜单栏图标
+├── popover.py                  # 弹出控制面板
+├── floating_panel.py           # 浮动翻译字幕面板
+├── settings_window.py          # 设置窗口（API 凭据、语言等）
+└── onboarding.py               # 首次使用引导流程
+tests/
+├── gui/
+│   ├── conftest.py             # session 级 QApplication fixture
+│   ├── test_state.py           # AppConfig + StateManager 测试
+│   └── test_translator_bridge.py
+├── test_audio_capture.py
+├── test_audio_device_manager.py
+├── test_audio_player.py
+├── test_config.py
+├── test_translator.py
+└── test_volcano_client.py
+docs/
+├── PRD.md                      # 产品需求文档
+├── TECH_DECISION.md            # GUI 框架选型说明（PySide6 + qasync）
+└── UX_SPEC.md                  # 界面交互规格
+```
+
+---
+
+## 运行方式
+
+```bash
+# 安装依赖
+uv sync
+
+# GUI 应用（主要入口）
+uv run python app.py
+uv run python app.py --debug
+
+# CLI 模式
+uv run python scripts/cli.py
+uv run python scripts/cli.py --from en --to zh --debug
+
+# 开发工具
+uv run python scripts/test_connection.py
+uv run python scripts/debug_audio.py
+
+# 测试
+uv run pytest
+uv run pytest tests/gui/ -v
+uv run pytest --cov=src --cov-report=html
+```
+
+---
+
+## 核心模块说明
+
+### `src/volcano_client.py` — API 客户端
+
+WebSocket 连接火山引擎，收发 Protobuf 消息。
+
+**生命周期**：`connect → start_session → [send_audio / receive_response] → end_session → disconnect`
+
 ```python
-# API may return empty session_id, use client-generated UUID as fallback
+async with VolcanoClient(config) as client:
+    await client.start_session()
+    await client.send_audio_chunk(pcm_bytes)
+    response = await client._receive_response()
+    await client.end_session()
+```
+
+**关键事件类型**（`src/python_protogen/common/events_pb2.py`）：
+
+| 事件值 | 名称 | 含义 |
+|--------|------|------|
+| 100 | StartSession | 发起会话 |
+| 150 | SessionStarted | 会话已建立 |
+| 200 | TaskRequest | 发送音频帧 |
+| 350 | TTSSentenceStart | TTS 句子开始，清空缓冲区 |
+| 352 | TTSResponse | TTS 音频分片，追加缓冲区 |
+| 351 | TTSSentenceEnd | TTS 句子结束，播放完整音频 |
+| 651 | SourceSubtitleEnd | 原文识别完成 |
+| 653 | TranslationSubtitleEnd | 译文生成完成 |
+| 900 | FinishSession | 结束会话请求 |
+
+**已知行为**：API 有时返回空 `session_id`，需用客户端生成的 UUID 兜底：
+```python
 if response.response_meta.SessionID:
     self.session_id = response.response_meta.SessionID
 ```
 
-### 2. Core Functionality Layer
+---
 
-**Translation Coordinator** (`src/translator.py`):
-- Coordinates capture → translate → play pipeline
-- Three concurrent asyncio tasks:
-  - `_run_translation_loop()` - Captures and sends audio
-  - `_receive_responses()` - Receives and queues translated audio
-  - `_play_audio_queue()` - Plays queued audio
-- Event-based audio accumulation:
-  - Event 350 (TTSSentenceStart) → clear buffer
-  - Event 352 (TTSResponse) → accumulate audio chunks
-  - Event 351 (TTSSentenceEnd) → join chunks and queue complete sentence
+### `src/translator.py` — 翻译流水线
 
-**Audio Device Manager** (`src/audio_device_manager.py`):
-- Detects BlackHole and system audio devices
-- Manages device routing to prevent feedback
-- Saves and restores user audio configuration
-- Key methods:
-  - `detect_devices()` - Find BlackHole and output devices
-  - `setup_translation_routing()` - Configure for translation
-  - `get_blackhole_device_id()` - Get BlackHole device ID
-  - `get_output_device_id()` - Get non-BlackHole output ID
+协调三个并发 asyncio 任务：
 
-**Audio Capture** (`src/audio_capture.py`):
-- Captures system audio via BlackHole virtual device
-- 16kHz mono PCM format (Volcano API requirement)
-- Uses sounddevice for cross-platform compatibility
-- **Auto-detects BlackHole device** (v0.2+)
-- Accepts device_id in constructor for explicit routing
+```python
+await translator.start()
+capture_task = asyncio.create_task(translator._run_translation_loop())
+receive_task = asyncio.create_task(translator._receive_responses())
+play_task    = asyncio.create_task(translator._play_audio_queue())
+```
 
-**Audio Player** (`src/audio_player.py`):
-- Decodes Ogg Opus to PCM using FFmpeg
-- 24kHz mono output (Volcano API format)
-- Async playback using run_in_executor
-- **Excludes BlackHole from output** to prevent feedback (v0.2+)
-- Accepts device_id in constructor for explicit routing
-- Key methods:
-  - `play(opus_data)` - Async decode and play
-  - `_decode_opus()` - FFmpeg Ogg Opus → PCM
-  - `_play_pcm()` - Output PCM to sounddevice
-  - `_find_output_device()` - Find non-BlackHole output
+**音频 Buffer 逻辑**（Ogg Opus 必须整句拼接后才能解码）：
 
-**Configuration** (`src/config.py`):
-- JSON-based configuration
-- Validates required fields (app_key, access_key, resource_id)
-- Supports language/mode overrides
+```python
+# 事件 350：清空
+self._current_sentence_audio = []
+# 事件 352：追加
+self._current_sentence_audio.append(response.data)
+# 事件 351：整句入队
+complete_audio = b"".join(self._current_sentence_audio)
+await self._audio_queue.put(complete_audio)
+```
 
-### 3. Interface Layer
+---
 
-**CLI** (`main.py`):
-- Argument parsing (--config, --from, --to, --debug)
-- Graceful shutdown handling (SIGINT/SIGTERM)
-- Main translation loop with three concurrent tasks
-- Designed to be replaceable with GUI in future versions
+### `src/audio_device_manager.py` — 设备管理
 
-**Keep these layers decoupled** to enable easy interface replacement.
+**音频路由架构**（防回路）：
 
-## Development Setup
+```
+系统音频 → BlackHole（系统输出）
+               ↓
+       AudioCapture（从 BlackHole 录入）
+               ↓
+       火山引擎 API 翻译
+               ↓
+       AudioPlayer（输出到内置扬声器，排除 BlackHole）
+               ↓
+       用户只听到译文
+```
 
-### Prerequisites
-- Python >= 3.13
-- BlackHole virtual audio device (for system audio capture)
-- Volcano Engine API credentials
+---
 
-### Environment Setup
+### `gui/state.py` — 状态管理
+
+**AppConfig**：继承 `src.config.Config`，在 API 凭据字段之外增加 GUI 偏好设置，持久化到 `~/.booth/config.json`。
+
+```python
+# AppConfig IS a Config — 可直接传给 Translator、VolcanoClient
+translator = Translator(app_config)
+client = VolcanoClient(app_config)
+```
+
+**StateManager**：继承 `QObject`，通过 Qt Signal 驱动 UI 更新。
+
+**AppState** 状态机：
+`UNCONFIGURED → IDLE ↔ CONNECTING → TRANSLATING → IDLE`
+（任意状态可跳转到 `ERROR` 或 `WARNING`）
+
+---
+
+### `gui/translator_bridge.py` — 异步桥接
+
+将 `async def` 翻译管道与 Qt 信号系统桥接：
+
+- `start_translation(config)` — 启动三个并发任务，发射 `started` 信号
+- `stop_translation()` — 取消任务，发射 `stopped` 信号
+- `check_blackhole_installed()` — 同步检查设备是否可用
+- `test_connection(config)` — 测试 API 连通性，返回 `(bool, str)`
+
+---
+
+## 火山引擎 API 集成
+
+**音频格式**：
+- 输入：16kHz、16-bit、单声道 WAV
+- 输出：24kHz、单声道 Ogg Opus
+
+**完整翻译流程**：
+1. WebSocket 连接
+2. 发送 StartSession（事件 100）→ 收到 SessionStarted（150）
+3. 循环：发送 16ms 音频帧（事件 200）
+4. 收到 350 → 清缓冲；352 → 追加；351 → 播放
+5. 发送 FinishSession（900）→ SessionFinished（950）
+
+---
+
+## 测试规范
+
+### 运行
+
 ```bash
-# Install dependencies
-uv sync
-# or: pip install -e .
-
-# Create config file
-cp config.example.json config.json
-# Edit config.json with your API credentials
+uv run pytest                          # 全部测试（当前 89 个）
+uv run pytest tests/gui/ -v            # 仅 GUI 测试
+uv run pytest tests/test_config.py -v  # 单个文件
 ```
 
-### Running the Application
-```bash
-# Normal mode
-uv run python main.py
+### 模式
 
-# Debug mode (verbose logging)
-uv run python main.py --debug
+- `pytest-asyncio`（`asyncio_mode = "auto"`）：所有 `async def test_*` 自动识别
+- GUI 测试用 `qapp` fixture（session 级 `QApplication`），无需 `qtbot`
+- 信号测试：用 lambda 收集结果，不依赖 Qt 事件循环：
+  ```python
+  received = []
+  manager.state_changed.connect(lambda s: received.append(s))
+  manager.set_state(AppState.IDLE)
+  assert received == [AppState.IDLE]
+  ```
+- 外部依赖全部 Mock（WebSocket、音频设备、FFmpeg）
 
-# Test API connection
-uv run python test_connection.py
+### 常见坑
 
-# Test audio capture
-uv run python debug_audio.py
+- **AsyncMock**：用 `AsyncMock(return_value=...)` 而非 `return_value=AsyncMock(...)`
+- **Protobuf 事件**：用 `events_pb2.py` 中的实际枚举值，不要硬编码整数
+- **测试卡死**：先杀掉后台运行的 `app.py` / `scripts/cli.py` 进程
+
+---
+
+## 开发规范
+
+### 新增功能流程（TDD）
+
+1. 写测试（先红）
+2. 实现代码（变绿）
+3. 运行 `uv run pytest`
+4. 更新 CLAUDE.md（如果架构有变化）
+
+### 关键约束
+
+- `src/` **不能**导入任何 `gui/` 模块
+- `AppConfig` 继承 `Config`，可直接传给 `src/` 层，无需适配器
+- 所有 I/O 操作必须用 `async/await`
+- API 凭据**不提交到 git**（`~/.booth/config.json` 在用户家目录，不在仓库内）
+- 不自行重新生成 Protobuf 代码（除非 `.proto` 文件有改动）
+
+### 会话生命周期（必须完整）
+
+```python
+async with VolcanoClient(config) as client:
+    await client.start_session()
+    try:
+        ...
+    finally:
+        await client.end_session()
 ```
 
-## Volcano Engine API Integration
+---
 
-### Documentation
-- Main docs: https://www.volcengine.com/docs/6561/1756902
-- Reference implementation: `./ve_ast_demo/ast_demo.py`
+## 配置说明
 
-### Key Concepts
+**统一配置文件**：`~/.booth/config.json`（GUI 与 CLI 共用）。
 
-**Event Types** (from `src/python_protogen/common/events_pb2.py`):
-- 100: StartSession
-- 150: SessionStarted
-- 200: TaskRequest (send audio)
-- 250: AudioMuted (API detected silence)
-- 350: TTSSentenceStart (TTS output starting)
-- 352: TTSResponse (translated audio chunk)
-- 351: TTSSentenceEnd (TTS output complete)
-- 650-655: Text translation events (ASR/MT results)
-- 900: FinishSession
-- 950: SessionFinished
+- GUI 通过设置界面写入，由 `AppConfig.save()` / `AppConfig.load()` 管理
+- CLI 通过 `Config.load()` 读取（默认路径即 `~/.booth/config.json`）
 
-**Audio Formats**:
-- Input: 16kHz, 16-bit, mono WAV
-- Output: 24kHz, mono Ogg Opus
+**必填字段**：`app_key`、`access_key`、`resource_id`
 
-**Translation Flow**:
-```
-1. Connect WebSocket
-2. Start Session (event 100) → SessionStarted (150)
-3. Loop:
-   - Send audio chunks (event 200)
-   - Receive responses:
-     - Event 350: Start accumulating audio
-     - Event 352: Append audio chunk
-     - Event 351: Complete sentence, play accumulated audio
-4. Finish Session (event 900) → SessionFinished (950)
-```
-
-### Known API Behaviors
-
-1. **Session ID**: API may return empty session_id - use client UUID
-2. **Event 350/351 unreliable**: May send multiple sentences in one 350-351 pair
-3. **Fast responses**: API returns faster than playback → queue buildup
-4. **Streaming mode**: Use s2s mode for real-time (not s2t)
-
-## Configuration Management
-
-API credentials must be stored in a separate config file:
-- **Never commit credentials to git** (config.json in .gitignore)
-- Config file template: `config.example.json`
-- Application gracefully handles missing credentials with clear error messages
-
-Example `config.json`:
+**完整示例**：
 ```json
 {
   "app_key": "your_app_key",
@@ -199,246 +309,12 @@ Example `config.json`:
 }
 ```
 
-## Code Organization
+---
 
-```
-src/
-├── config.py                 # Configuration management
-├── volcano_client.py         # Volcano API WebSocket client
-├── translator.py             # Translation pipeline coordinator
-├── audio_device_manager.py   # Audio device detection & routing (v0.2+)
-├── audio_capture.py          # System audio capture (BlackHole)
-├── audio_player.py           # Audio playback (Opus decode)
-└── python_protogen/          # Protobuf generated code
-    ├── common/
-    │   ├── events_pb2.py     # Event type definitions
-    │   └── rpcmeta_pb2.py    # RPC metadata
-    └── products/understanding/
-        ├── base/
-        │   └── au_base_pb2.py  # Base types
-        └── ast/
-            └── ast_service_pb2.py  # TranslateRequest/Response
-```
+## 参考资料
 
-Maintain clear separation between:
-- System audio interfacing (may use third-party tools)
-- Core translation logic (business logic)
-- Interface layer (CLI/GUI)
-
-## Testing
-
-### Test Structure
-
-```
-tests/
-├── test_config.py               # Configuration loading/validation
-├── test_volcano_client.py       # API client operations (mocked)
-├── test_audio_device_manager.py # Device detection & routing (v0.2+)
-├── test_audio_capture.py        # Audio capture functionality
-├── test_audio_player.py         # Audio playback (mocked FFmpeg)
-├── test_translator.py           # Translation coordinator
-└── test_main.py                 # CLI interface
-```
-
-### Running Tests
-
-```bash
-# All tests
-uv run pytest
-
-# With coverage
-uv run pytest --cov=src --cov-report=html
-
-# Specific file
-uv run pytest tests/test_config.py -v
-
-# With timeout (prevents hanging)
-uv run pytest --timeout=10
-```
-
-### Test Patterns
-
-- Use `pytest-asyncio` for async tests
-- Mock external dependencies (WebSocket, audio devices)
-- Use fixtures for common setup (config, mock clients)
-- Test both success and error cases
-
-### Known Test Issues
-
-- **Tests may hang**: Kill background `main.py` processes first
-- **AsyncMock gotcha**: Use `new=AsyncMock(return_value=...)`, not `return_value=AsyncMock(...)`
-- **Protobuf events**: Use actual enum values from `events_pb2.py`
-
-## Common Workflows
-
-### Adding a New Feature
-
-1. **Write tests first** (TDD approach)
-   ```bash
-   # Create test file
-   touch tests/test_new_feature.py
-   # Write failing tests
-   uv run pytest tests/test_new_feature.py -v
-   ```
-
-2. **Implement feature**
-   - Follow layered architecture
-   - Add type hints
-   - Write docstrings
-
-3. **Verify tests pass**
-   ```bash
-   uv run pytest
-   ```
-
-4. **Update documentation**
-   - Update this file if architecture changes
-   - Update README.md if user-facing
-   - Add docstrings to new functions
-
-### Debugging Translation Issues
-
-1. **Enable debug logging**:
-   ```bash
-   uv run python main.py --debug
-   ```
-
-2. **Check event flow**:
-   - Look for Event 350 (sentence start)
-   - Verify Event 352 chunks are received
-   - Confirm Event 351 (sentence end)
-
-3. **Inspect audio**:
-   ```bash
-   # Test audio capture
-   uv run python debug_audio.py
-   ```
-
-4. **Check API connection**:
-   ```bash
-   uv run python test_connection.py
-   ```
-
-### Audio Routing Architecture (v0.2+)
-
-**Problem Solved**: Audio feedback loop eliminated
-
-**New Architecture**:
-```
-System Audio → BlackHole (system output)
-                ↓
-        AudioCapture (input from BlackHole)
-                ↓
-        Volcano API Translation
-                ↓
-        AudioPlayer (output to Built-in Output, NOT BlackHole)
-                ↓
-        User hears translation only
-```
-
-**Key Features**:
-- AudioDeviceManager detects and configures devices
-- AudioCapture forced to use BlackHole
-- AudioPlayer excludes BlackHole from output
-- No more 中英混杂 (mixed languages)!
-
-**Trade-off**: User only hears translated audio (original is captured but not played)
-
-## Important Implementation Details
-
-### Protobuf Code Generation
-
-Generated from `protos/` directory:
-```bash
-# Don't regenerate unless proto files change
-# Imports were patched: python_protogen → src.python_protogen
-```
-
-### Session Management
-
-Always follow proper lifecycle:
-```python
-async with VolcanoClient(config) as client:
-    await client.start_session()
-    try:
-        # Send audio, receive responses
-        pass
-    finally:
-        await client.end_session()
-```
-
-### Audio Buffer Accumulation
-
-**Critical**: Ogg Opus chunks must be accumulated before decoding
-```python
-# Event 350: Clear buffer
-self._current_sentence_audio = []
-
-# Event 352: Accumulate
-self._current_sentence_audio.append(response.data)
-
-# Event 351: Join and play
-complete_audio = b''.join(self._current_sentence_audio)
-await self.player.play(complete_audio)
-```
-
-### Async Task Management
-
-Three concurrent tasks in `main.py`:
-```python
-capture_task = asyncio.create_task(translator._run_translation_loop())
-receive_task = asyncio.create_task(translator._receive_responses())
-play_task = asyncio.create_task(translator._play_audio_queue())
-
-# Wait for completion or error
-done, pending = await asyncio.wait(
-    [capture_task, receive_task, play_task],
-    timeout=0.1,
-    return_when=asyncio.FIRST_COMPLETED
-)
-```
-
-## Future Development
-
-See [ROADMAP.md](ROADMAP.md) for planned features:
-
-**Completed in v0.2**:
-- ✅ Audio feedback loop fixed
-- ✅ Automatic device detection
-
-**High Priority (v0.3+)**:
-1. Fully automatic system audio switching (currently manual)
-2. GUI interface (PyQt/Electron)
-3. Option to hear both original + translation
-
-**Medium Priority**:
-- Translation history/export
-
-## Best Practices
-
-When working on this codebase:
-
-1. **Always use async/await** for I/O operations
-2. **Mock external dependencies** in tests
-3. **Follow TDD** - write tests first
-4. **Keep layers decoupled** - API, Core, Interface
-5. **Handle errors gracefully** - provide user-friendly messages
-6. **Log important events** - use appropriate log levels
-7. **Update documentation** - keep CLAUDE.md and README.md in sync
-8. **Never commit secrets** - use config.json (gitignored)
-
-## Resources
-
-- Volcano Engine docs: https://www.volcengine.com/docs/6561/1756902
-- BlackHole: https://github.com/ExistentialAudio/BlackHole
-- sounddevice docs: https://python-sounddevice.readthedocs.io/
-- FFmpeg python: https://github.com/kkroening/ffmpeg-python
-- asyncio patterns: https://docs.python.org/3/library/asyncio.html
-
-## Questions?
-
-If you're unsure about:
-- **Architecture decisions**: Check this file and README.md
-- **API behavior**: Check Volcano Engine docs or `ve_ast_demo/ast_demo.py`
-- **Test patterns**: Look at existing tests in `tests/`
-- **Audio issues**: Check [ROADMAP.md](ROADMAP.md) for known issues
+- 火山引擎 AST 文档：https://www.volcengine.com/docs/6561/1756902
+- 参考实现：`./ve_ast_demo/ast_demo.py`
+- 产品设计文档：`docs/PRD.md`
+- 技术选型：`docs/TECH_DECISION.md`
+- UX 规格：`docs/UX_SPEC.md`

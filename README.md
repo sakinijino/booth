@@ -1,296 +1,155 @@
-# RT Translate
+# Booth
 
-Real-time simultaneous interpretation client for macOS using Volcano Engine API.
+macOS 实时同声传译客户端，捕获系统音频并通过火山引擎 API 进行实时翻译。
 
-## Features
+## 功能
 
-- **System Audio Capture**: Capture audio from any application (YouTube, meetings, videos, etc.)
-- **Real-time Translation**: Powered by Volcano Engine AST (Audio Speech Translation) API
-- **Live Audio Playback**: Hear translated audio in real-time
-- **Bidirectional Translation**: Supports English ↔ Chinese
-- **CLI Interface**: Simple command-line operation
+- **Dock 应用**：标准 macOS 应用形态，Dock 图标 + 顶部菜单栏显示"Booth"
+- **系统音频捕获**：通过 BlackHole 虚拟声卡捕获任意应用的音频（YouTube、飞书、Zoom 等）
+- **实时翻译**：接入火山引擎 AST（音频语音翻译）API，延迟低
+- **语音播放**：翻译结果以语音形式从扬声器播出
+- **无反馈回路**：翻译语音输出到真实扬声器，不会被再次捕获
 
-## Status
+## 前置依赖
 
-✅ **v0.2 - Audio Routing Fixed** - Feedback loop resolved!
+### 系统要求
 
-## Prerequisites
-
-### System Requirements
-- macOS 11.0 or later
+- macOS 11.0+
 - Python 3.13+
 
-### System Dependencies
-
-Install required system libraries via Homebrew:
+### 系统级依赖（Homebrew）
 
 ```bash
-# FFmpeg for audio decoding
-brew install ffmpeg
-
-# PortAudio for audio I/O
-brew install portaudio
-
-# BlackHole virtual audio device for system audio capture
-brew install blackhole-2ch
+brew install ffmpeg portaudio blackhole-2ch
 ```
 
-### Volcano Engine API
+### 火山引擎 API
 
-1. Sign up at [Volcano Engine](https://www.volcengine.com/)
-2. Create an AST (Audio Speech Translation) service
-3. Obtain credentials:
-   - `app_key`
-   - `access_key`
-   - `resource_id`
+前往 [火山引擎控制台](https://www.volcengine.com/) 开通 AST 服务，获取：
 
-API Documentation: https://www.volcengine.com/docs/6561/1756902
+- `app_key`
+- `access_key`
+- `resource_id`
 
-## Installation
+API 文档：https://www.volcengine.com/docs/6561/1756902
+
+## 安装
 
 ```bash
-# Clone the repository
-git clone <your-repo-url>
-cd rt_translate
-
-# Install Python dependencies
+git clone <repo-url>
+cd booth
 uv sync
-# or using pip:
-# pip install -e .
 ```
 
-## Configuration
+## 配置
 
-1. Copy the example configuration:
-```bash
-cp config.example.json config.json
-```
+**GUI 应用**：首次启动会弹出引导界面，在设置页填入 API 凭据后自动保存。
 
-2. Edit `config.json` with your Volcano Engine credentials:
+**CLI / 手动配置**：直接创建 `~/.booth/config.json`：
+
 ```json
 {
-  "app_key": "your_app_key_here",
-  "access_key": "your_access_key_here",
-  "resource_id": "your_resource_id_here",
+  "app_key": "your_app_key",
+  "access_key": "your_access_key",
+  "resource_id": "volc.service_type.10053",
   "source_language": "en",
   "target_language": "zh",
   "mode": "s2s"
 }
 ```
 
-**Supported Languages:**
-- `en` - English
-- `zh` - Chinese
-- And more (check Volcano Engine documentation)
+GUI 与 CLI 共用同一份配置文件，无需重复填写。
 
-**Translation Modes:**
-- `s2s` - Speech-to-Speech (recommended for real-time)
-- `s2t` - Speech-to-Text (translation text only)
+## 使用
 
-## Usage
+### 音频路由设置（必须）
 
-### Audio Setup (macOS)
+将系统声音输出切换到 BlackHole：
 
-**Simple Setup (v0.2+):**
+**系统设置 → 声音 → 输出 → BlackHole 2ch**
 
-1. **Set System Output to BlackHole**:
-   - Open **System Settings** → **Sound**
-   - **Output**: Select "BlackHole 2ch"
+应用会自动将翻译语音输出到真实扬声器（非 BlackHole），避免回路。
 
-2. **Run the application** - It will automatically:
-   - Capture original audio from BlackHole
-   - Play translated audio through your built-in speakers/headphones
-   - No feedback loop! 🎉
-
-**Note**: You'll only hear the **translated audio** during translation (original audio is captured but not played). The app will remind you to restore your audio output when you exit.
-
-### Running the Application
+### 启动 GUI 应用
 
 ```bash
-# Basic usage (uses config.json)
-uv run python main.py
+uv run python app.py
 
-# With debug logging
-uv run python main.py --debug
-
-# Custom config file
-uv run python main.py --config /path/to/config.json
-
-# Override language settings
-uv run python main.py --from en --to zh
-
-# Show help
-uv run python main.py --help
+# 开启调试日志
+uv run python app.py --debug
 ```
 
-**Example Output:**
-```
-============================================================
-RT Translate - Real-time Translation Client
-============================================================
-Translation: en → zh
-Mode: s2s
-Press Ctrl+C to stop
-============================================================
-Starting translation pipeline...
-Connected to Volcano Engine (logid=...)
-Session started (ID=...)
-📝 Translation (event=651): Hello
-🔊 Playing translated audio (4202 bytes)
-```
+点击主窗口开始翻译，关闭窗口后 Booth 继续驻留 Dock，点击图标可唤起。
 
-### Testing Connection
-
-Test your API credentials and network connectivity:
+### CLI 模式（无界面）
 
 ```bash
-uv run python test_connection.py
+uv run python scripts/cli.py
+uv run python scripts/cli.py --from en --to zh --debug
 ```
 
-### Testing Audio Capture
-
-Verify BlackHole audio routing:
+### 开发工具
 
 ```bash
-uv run python debug_audio.py
+# 测试 API 连通性
+uv run python scripts/test_connection.py
+
+# 调试音频捕获
+uv run python scripts/debug_audio.py
 ```
 
-Play some audio while running this script - you should see volume levels detected.
+## 开发
 
-## Development
-
-### Project Structure
+### 项目结构
 
 ```
-rt_translate/
-├── src/
-│   ├── config.py              # Configuration management
-│   ├── volcano_client.py      # Volcano Engine WebSocket client
-│   ├── translator.py          # Translation pipeline coordinator
-│   ├── audio_capture.py       # System audio capture (BlackHole)
-│   ├── audio_player.py        # Audio playback (Opus decoding)
-│   └── python_protogen/       # Protobuf generated code
-├── tests/                     # Test suite (pytest)
-├── config.example.json        # Example configuration template
-├── main.py                    # CLI entry point
-├── test_connection.py         # API connection test utility
-├── debug_audio.py            # Audio capture debug utility
-├── CLAUDE.md                  # Project guide for Claude Code
-└── ROADMAP.md                 # Future development plan
+booth/
+├── app.py                      # GUI 入口
+├── src/                        # 核心逻辑（无 GUI 依赖）
+│   ├── config.py               # 配置加载与校验
+│   ├── volcano_client.py       # 火山引擎 WebSocket 客户端
+│   ├── translator.py           # 翻译流水线协调器
+│   ├── audio_capture.py        # 系统音频捕获（BlackHole）
+│   ├── audio_player.py         # 音频播放（Opus 解码）
+│   ├── audio_device_manager.py # 音频设备检测与路由
+│   └── python_protogen/        # Protobuf 生成代码
+├── gui/                        # 界面层（PySide6 + qasync）
+│   ├── controller.py           # 主控制器（BoothApp）
+│   ├── state.py                # 状态管理（AppConfig、StateManager）
+│   ├── translator_bridge.py    # 异步与 Qt 信号桥接
+│   ├── popover.py              # 主控制面板
+│   ├── floating_panel.py       # 浮动翻译面板
+│   ├── settings_window.py      # 设置窗口
+│   └── onboarding.py           # 首次使用引导
+├── scripts/                    # 开发工具脚本
+│   ├── cli.py                  # CLI 入口
+│   ├── test_connection.py      # API 连接测试
+│   └── debug_audio.py          # 音频调试
+├── tests/                      # 测试套件
+│   ├── gui/                    # GUI 组件测试
+│   └── test_*.py               # 核心模块测试
+└── docs/                       # 设计文档
 ```
 
-### Architecture
-
-The project follows a **layered architecture** to enable future GUI development:
-
-1. **API Layer** (`volcano_client.py`)
-   - WebSocket connection management
-   - Protobuf message serialization/parsing
-   - Session lifecycle handling
-
-2. **Core Functionality** (`translator.py`, `audio_*.py`)
-   - Audio capture from system
-   - Translation pipeline coordination
-   - Audio playback with Opus decoding
-
-3. **Interface Layer** (`main.py`)
-   - CLI argument parsing
-   - User interaction
-   - Designed to be replaceable with GUI
-
-### Running Tests
+### 运行测试
 
 ```bash
-# Run all tests
 uv run pytest
+uv run pytest --cov=src --cov-report=html
 ```
 
-**Test Coverage:**
-- Configuration loading and validation
-- Volcano API client operations
-- Audio capture and playback
-- Translation coordinator
-- CLI interface
+## 故障排查
 
-## Troubleshooting
+| 问题 | 检查项 |
+|------|--------|
+| 无音频输入 | 系统输出是否已切换到 BlackHole？`uv run python scripts/debug_audio.py` |
+| API 连接失败 | 凭据是否正确？`uv run python scripts/test_connection.py` |
+| 无翻译语音输出 | 扬声器音量是否正常？加 `--debug` 查看日志 |
 
-### No Audio Captured
+## 参考资料
 
-**Symptoms**: No translation output, or "AudioMuted" events in debug logs
-
-**Solutions**:
-1. Verify BlackHole is installed: `brew list | grep blackhole`
-2. Check **System Settings → Sound → Output** = "BlackHole 2ch"
-3. Ensure audio is actually playing from your source (YouTube, Zoom, etc.)
-4. Test audio routing with `debug_audio.py`
-
-### No Audio Playback
-
-**Symptoms**: See translation text but no audio
-
-**Solutions**:
-1. Check that your built-in speakers/headphones are working
-2. Verify volume levels (not muted)
-3. Run with `--debug` to see if audio data is received
-4. Check if the app found a valid output device in logs
-
-### API Connection Errors
-
-**Symptoms**: "Failed to connect to Volcano Engine" or session errors
-
-**Solutions**:
-1. Verify `config.json` credentials are correct
-2. Check network connectivity
-3. Ensure Volcano Engine service is active and has quota
-4. Check firewall settings (allow WebSocket connections)
-
-### Audio Quality Issues
-
-**Symptoms**: Choppy, distorted, or delayed audio
-
-**Known Issues**:
-- Queue buildup causing delays (API returns faster than playback)
-
-**Workarounds**:
-- Restart the application to clear the queue
-- Check network connectivity to Volcano Engine API
-
-### Tests Hanging
-
-**Symptoms**: `pytest` hangs or times out
-
-**Solutions**:
-1. Kill any background main.py processes
-2. Run with timeout: `pytest --timeout=10`
-3. Check for leaked asyncio tasks
-
-## Known Limitations
-
-1. **Manual System Output**: Still requires manually setting system output to BlackHole 2ch
-2. **No Original Audio**: You only hear translation (original audio is captured but not played)
-3. **No GUI**: CLI only (planned for future versions)
-
-See [ROADMAP.md](ROADMAP.md) for planned improvements.
-
-## Contributing
-
-This project uses Test-Driven Development (TDD). When contributing:
-
-1. **Write tests first** for new functionality
-2. **Implement** the feature
-3. **Ensure all tests pass**: `uv run pytest`
-4. **Update documentation** (README, CLAUDE.md, docstrings)
-5. **Submit pull request** with clear description
-
-## Acknowledgments
-
-- **Volcano Engine** for providing AST (Audio Speech Translation) API
-- **BlackHole** for macOS virtual audio routing
-- **FFmpeg** for audio codec support
-- **sounddevice** and **portaudio** for cross-platform audio I/O
-
-## References
-
-- [Volcano Engine AST Documentation](https://www.volcengine.com/docs/6561/1756902)
-- [BlackHole Audio Driver](https://github.com/ExistentialAudio/BlackHole)
-- [FFmpeg Documentation](https://ffmpeg.org/documentation.html)
+- [火山引擎 AST 文档](https://www.volcengine.com/docs/6561/1756902)
+- [BlackHole 虚拟声卡](https://github.com/ExistentialAudio/BlackHole)
+- [产品需求文档](docs/PRD.md)
+- [技术选型](docs/TECH_DECISION.md)
+- [UX 设计规格](docs/UX_SPEC.md)

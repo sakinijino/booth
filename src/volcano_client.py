@@ -6,6 +6,7 @@ from typing import Optional
 
 import websockets
 from websockets import Headers
+from websockets.asyncio.client import ClientConnection
 
 from src.config import Config
 
@@ -43,7 +44,7 @@ class VolcanoClient:
             config: Application configuration
         """
         self.config = config
-        self.connection: Optional[websockets.WebSocketClientProtocol] = None
+        self.connection: Optional[ClientConnection] = None
         self.session_id: Optional[str] = None
         self.log_id: Optional[str] = None
         self.conn_id: Optional[str] = None
@@ -85,7 +86,8 @@ class VolcanoClient:
                 ping_interval=None,
             )
 
-            self.log_id = self.connection.response.headers.get("X-Tt-Logid")
+            response = self.connection.response
+            self.log_id = response.headers.get("X-Tt-Logid") if response else None
             logger.info(
                 f"Connected to Volcano Engine "
                 f"(logid={self.log_id}, conn_id={self.conn_id})"
@@ -122,8 +124,8 @@ class VolcanoClient:
         request = TranslateRequest()
         request.request_meta.SessionID = self.session_id
         request.event = Type.StartSession
-        request.user.uid = "rt_translate_client"
-        request.user.did = "rt_translate_client"
+        request.user.uid = "booth_client"
+        request.user.did = "booth_client"
 
         # Configure audio formats
         request.source_audio.format = "wav"
@@ -180,8 +182,8 @@ class VolcanoClient:
         request = TranslateRequest()
         request.request_meta.SessionID = self.session_id
         request.event = Type.FinishSession
-        request.user.uid = "rt_translate_client"
-        request.user.did = "rt_translate_client"
+        request.user.uid = "booth_client"
+        request.user.did = "booth_client"
 
         # Send request
         await self.connection.send(request.SerializeToString())
@@ -209,8 +211,8 @@ class VolcanoClient:
         request = TranslateRequest()
         request.request_meta.SessionID = self.session_id
         request.event = Type.TaskRequest
-        request.user.uid = "rt_translate_client"
-        request.user.did = "rt_translate_client"
+        request.user.uid = "booth_client"
+        request.user.did = "booth_client"
 
         # Set audio data
         request.source_audio.format = "wav"
