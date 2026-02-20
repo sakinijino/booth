@@ -210,6 +210,27 @@ class SettingsWindow(QDialog):
         bh_row.addWidget(detect_btn)
         layout.addLayout(bh_row)
 
+        # SwitchAudioSource status
+        sa_title = QLabel("自动切换")
+        sa_title.setFont(font(13, QFont.Weight.DemiBold))
+        layout.addWidget(sa_title)
+
+        sa_row = QHBoxLayout()
+        self._sa_status = QLabel("正在检测...")
+        sa_row.addWidget(self._sa_status)
+        sa_row.addStretch()
+
+        sa_detect_btn = QPushButton("重新检测")
+        sa_detect_btn.setObjectName("secondaryButton")
+        sa_detect_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        sa_detect_btn.clicked.connect(self._detect_switchaudio)
+        sa_row.addWidget(sa_detect_btn)
+        layout.addLayout(sa_row)
+
+        sa_desc = QLabel("（SwitchAudioSource 用于自动切换系统音频输出）")
+        sa_desc.setStyleSheet("color: rgba(128,128,128,0.6); font-size: 12px;")
+        layout.addWidget(sa_desc)
+
         # Output device
         out_title = QLabel("翻译输出")
         out_title.setFont(font(13, QFont.Weight.DemiBold))
@@ -226,8 +247,9 @@ class SettingsWindow(QDialog):
 
         layout.addStretch()
 
-        # Detect BlackHole on open
+        # Detect tools on open
         self._detect_blackhole()
+        self._detect_switchaudio()
 
         return page
 
@@ -296,15 +318,49 @@ class SettingsWindow(QDialog):
             self._bh_status.setText("❌ BlackHole 2ch 未安装")
             self._bh_status.setStyleSheet("color: #FF3B30; font-size: 13px;")
 
+    def _detect_switchaudio(self):
+        from gui.translator_bridge import TranslatorBridge
+
+        bridge = TranslatorBridge()
+        if bridge.check_switchaudio_installed():
+            self._sa_status.setText("✅ SwitchAudioSource 已安装")
+            self._sa_status.setStyleSheet("color: #34C759; font-size: 13px;")
+        else:
+            self._sa_status.setText("❌ SwitchAudioSource 未安装")
+            self._sa_status.setStyleSheet("color: #FF3B30; font-size: 13px;")
+
     def _refresh_output_devices(self):
         self._output_device.clear()
         try:
-            devices = sd.query_devices()
-            for idx, dev in enumerate(devices):
-                if dev["max_output_channels"] > 0 and "BlackHole" not in dev["name"]:
-                    self._output_device.addItem(dev["name"], idx)
+            from gui.translator_bridge import TranslatorBridge
+
+            bridge = TranslatorBridge()
+            devices = bridge.list_output_devices()
+            saved = self.state_manager.config.output_device_name
+            select_idx = 0
+
+            for name in devices:
+                if "BlackHole" in name:
+                    continue
+                self._output_device.addItem(name)
+                if name == saved:
+                    select_idx = self._output_device.count() - 1
+
+            if self._output_device.count() > 0:
+                self._output_device.setCurrentIndex(select_idx)
         except Exception as e:
             logger.warning(f"Failed to enumerate devices: {e}")
+            # Fallback to sounddevice enumeration
+            try:
+                devices = sd.query_devices()
+                for idx, dev in enumerate(devices):
+                    if (
+                        dev["max_output_channels"] > 0
+                        and "BlackHole" not in dev["name"]
+                    ):
+                        self._output_device.addItem(dev["name"], idx)
+            except Exception:
+                pass
 
     def _test_connection(self):
         self._test_btn.setEnabled(False)

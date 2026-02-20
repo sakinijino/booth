@@ -80,8 +80,7 @@ class AudioCapture:
 
             self.is_capturing = True
             logger.info(
-                f"Audio capture started "
-                f"(rate={self.SAMPLE_RATE}Hz, channels={self.CHANNELS})"
+                f"Audio capture started (rate={self.SAMPLE_RATE}Hz, channels={self.CHANNELS})"
             )
 
         except Exception as e:

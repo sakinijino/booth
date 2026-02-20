@@ -89,8 +89,7 @@ class VolcanoClient:
             response = self.connection.response
             self.log_id = response.headers.get("X-Tt-Logid") if response else None
             logger.info(
-                f"Connected to Volcano Engine "
-                f"(logid={self.log_id}, conn_id={self.conn_id})"
+                f"Connected to Volcano Engine (logid={self.log_id}, conn_id={self.conn_id})"
             )
 
         except Exception as e:

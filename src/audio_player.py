@@ -61,8 +61,7 @@ class AudioPlayer:
 
             self.is_playing = True
             logger.info(
-                f"Audio player started "
-                f"(rate={self.SAMPLE_RATE}Hz, channels={self.CHANNELS})"
+                f"Audio player started (rate={self.SAMPLE_RATE}Hz, channels={self.CHANNELS})"
             )
 
         except Exception as e:
@@ -174,14 +173,12 @@ class AudioPlayer:
                         and "BlackHole" not in device["name"]
                     ):
                         logger.info(
-                            f"Using alternative output device: "
-                            f"{device['name']} (id={idx})"
+                            f"Using alternative output device: {device['name']} (id={idx})"
                         )
                         return idx
 
                 logger.warning(
-                    "No non-BlackHole output found, "
-                    "translation audio may not be audible"
+                    "No non-BlackHole output found, translation audio may not be audible"
                 )
 
             return None  # Use default

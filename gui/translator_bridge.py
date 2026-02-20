@@ -181,6 +181,21 @@ class TranslatorBridge(QObject):
         except AudioDeviceError:
             return False
 
+    def check_switchaudio_installed(self) -> bool:
+        """Check if SwitchAudioSource CLI tool is available"""
+        mgr = AudioDeviceManager()
+        return mgr.check_switchaudio_installed()
+
+    def list_output_devices(self) -> list[str]:
+        """List available output devices (via SwitchAudioSource)"""
+        mgr = AudioDeviceManager()
+        return mgr.list_output_devices()
+
+    def get_current_system_output(self) -> str | None:
+        """Get current macOS system audio output device name"""
+        mgr = AudioDeviceManager()
+        return mgr.get_current_system_output()
+
     async def test_connection(self, config: "AppConfig") -> tuple[bool, str]:
         """Test API connection with given config"""
         try:

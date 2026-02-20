@@ -4,6 +4,7 @@
 Usage:
     uv run python scripts/export_icon.py [output.icns]
 """
+
 import os
 import sys
 import tempfile

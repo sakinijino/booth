@@ -138,6 +138,18 @@ class PopoverWindow(QWidget):
         lang_row.addWidget(self._target_lang)
         layout.addLayout(lang_row)
 
+        # Output device selector
+        device_row = QHBoxLayout()
+        device_icon = QLabel("🔊")
+        device_icon.setFixedWidth(20)
+        device_row.addWidget(device_icon)
+
+        self._output_device = QComboBox()
+        self._output_device.setMinimumWidth(200)
+        self._refresh_output_devices()
+        device_row.addWidget(self._output_device)
+        layout.addLayout(device_row)
+
         # Start button
         self._start_btn = QPushButton("▶  开始翻译")
         self._start_btn.setObjectName("primaryButton")
@@ -277,10 +289,41 @@ class PopoverWindow(QWidget):
         self._source_lang.setCurrentIndex(tgt_idx)
         self._target_lang.setCurrentIndex(src_idx)
 
+    def _refresh_output_devices(self):
+        """Populate output device dropdown via SwitchAudioSource"""
+        self._output_device.clear()
+        try:
+            from gui.translator_bridge import TranslatorBridge
+
+            bridge = TranslatorBridge()
+            devices = bridge.list_output_devices()
+            current = bridge.get_current_system_output()
+            saved = self.state_manager.config.output_device_name
+
+            select_idx = 0
+            for i, name in enumerate(devices):
+                if "BlackHole" in name:
+                    continue
+                self._output_device.addItem(name)
+                # Prefer saved config, then current system output
+                if saved and name == saved:
+                    select_idx = self._output_device.count() - 1
+                elif not saved and name == current:
+                    select_idx = self._output_device.count() - 1
+
+            if self._output_device.count() > 0:
+                self._output_device.setCurrentIndex(select_idx)
+        except Exception as e:
+            logger.warning(f"Failed to enumerate output devices: {e}")
+
     def _on_start_clicked(self):
-        # Update config with current language selection
+        # Update config with current selections
         self.state_manager.config.source_language = self._source_lang.currentData()
         self.state_manager.config.target_language = self._target_lang.currentData()
+        if self._output_device.currentText():
+            self.state_manager.config.output_device_name = (
+                self._output_device.currentText()
+            )
         self._start_btn.setEnabled(False)
         self._start_btn.setText("连接中...")
         self.start_requested.emit()

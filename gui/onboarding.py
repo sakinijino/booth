@@ -104,11 +104,13 @@ class OnboardingWindow(QWidget):
         layout = QVBoxLayout(page)
         layout.setSpacing(12)
 
-        title = QLabel("步骤 1/2: 安装音频驱动")
+        title = QLabel("步骤 1/2: 安装音频工具")
         title.setFont(font(15, QFont.Weight.DemiBold))
         layout.addWidget(title)
 
-        desc = QLabel("Booth 需要 BlackHole 虚拟音频驱动来捕获系统声音。")
+        desc = QLabel(
+            "Booth 需要 BlackHole 捕获系统声音，以及 SwitchAudioSource 自动切换音频输出。"
+        )
         desc.setWordWrap(True)
         desc.setStyleSheet("font-size: 13px; color: rgba(128,128,128,0.8);")
         layout.addWidget(desc)
@@ -144,6 +146,25 @@ class OnboardingWindow(QWidget):
         manual_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         manual_btn.clicked.connect(self._open_blackhole_github)
         layout.addWidget(manual_btn)
+
+        # SwitchAudioSource detection
+        self._sa_status_frame = QFrame()
+        self._sa_status_frame.setStyleSheet(
+            "QFrame { border: 1px solid rgba(128,128,128,0.2); border-radius: 8px; padding: 12px; }"
+        )
+        sa_layout = QVBoxLayout(self._sa_status_frame)
+        self._sa_status_label = QLabel("正在检测...")
+        self._sa_status_label.setFont(font(13))
+        self._sa_status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        sa_layout.addWidget(self._sa_status_label)
+        layout.addWidget(self._sa_status_frame)
+
+        # SwitchAudioSource install button
+        self._install_sa_btn = QPushButton("📦 安装 SwitchAudioSource")
+        self._install_sa_btn.setObjectName("secondaryButton")
+        self._install_sa_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._install_sa_btn.clicked.connect(self._install_switchaudio)
+        layout.addWidget(self._install_sa_btn)
 
         layout.addStretch()
 
@@ -283,6 +304,8 @@ class OnboardingWindow(QWidget):
             self._update_navigation()
 
     def _detect_blackhole(self):
+        self._detect_switchaudio()
+
         from gui.translator_bridge import TranslatorBridge
 
         bridge = TranslatorBridge()
@@ -337,6 +360,59 @@ class OnboardingWindow(QWidget):
                 self._install_progress.hide()
                 self._install_btn.show()
                 self._bh_status_label.setText(f"❌ 安装出错: {e}")
+
+        asyncio.ensure_future(_do_install())
+
+    def _detect_switchaudio(self):
+        from gui.translator_bridge import TranslatorBridge
+
+        bridge = TranslatorBridge()
+        installed = bridge.check_switchaudio_installed()
+        if installed:
+            self._sa_status_label.setText("✅ 已检测到 SwitchAudioSource")
+            self._sa_status_frame.setStyleSheet(
+                "QFrame { border: 1px solid #34C759; border-radius: 8px;"
+                " padding: 12px; background-color: rgba(52,199,89,0.05); }"
+            )
+            self._install_sa_btn.hide()
+        else:
+            self._sa_status_label.setText("❌ 未检测到 SwitchAudioSource")
+            self._sa_status_frame.setStyleSheet(
+                "QFrame { border: 1px solid #FF9500; border-radius: 8px;"
+                " padding: 12px; background-color: rgba(255,149,0,0.05); }"
+            )
+            self._install_sa_btn.show()
+
+    def _install_switchaudio(self):
+        self._install_sa_btn.hide()
+        self._sa_status_label.setText("正在安装 SwitchAudioSource...")
+
+        async def _do_install():
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    "brew",
+                    "install",
+                    "switchaudio-osx",
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+                stdout, stderr = await proc.communicate()
+                if proc.returncode == 0:
+                    self._sa_status_label.setText("✅ 已检测到 SwitchAudioSource")
+                    self._sa_status_frame.setStyleSheet(
+                        "QFrame { border: 1px solid #34C759; border-radius: 8px;"
+                        " padding: 12px; background-color: rgba(52,199,89,0.05); }"
+                    )
+                else:
+                    self._install_sa_btn.show()
+                    error = stderr.decode().strip() or "安装失败"
+                    self._sa_status_label.setText(f"❌ 安装失败: {error[:100]}")
+            except FileNotFoundError:
+                self._install_sa_btn.show()
+                self._sa_status_label.setText("❌ 未找到 Homebrew，请先安装 Homebrew")
+            except Exception as e:
+                self._install_sa_btn.show()
+                self._sa_status_label.setText(f"❌ 安装出错: {e}")
 
         asyncio.ensure_future(_do_install())
 

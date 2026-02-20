@@ -48,7 +48,6 @@ class TestTranslator:
             patch("src.translator.AudioCapture", return_value=mock_capture),
             patch("src.translator.AudioPlayer", return_value=mock_player),
         ):
-
             await translator.start()
 
             assert translator.client is not None
@@ -135,13 +134,71 @@ class TestTranslator:
             patch("src.translator.AudioCapture", return_value=mock_capture),
             patch("src.translator.AudioPlayer", return_value=mock_player),
         ):
-
             async with Translator(mock_config) as translator:
                 assert translator.is_running is True
 
             # Should cleanup after context
             mock_client.end_session.assert_called_once()
             mock_client.disconnect.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_start_uses_output_device_name(self, mock_config):
+        """Test that start resolves output_device_name to device ID"""
+        mock_config.output_device_name = "External Headphones"
+        translator = Translator(mock_config)
+
+        mock_client = AsyncMock()
+        mock_capture = MagicMock()
+        mock_player = MagicMock()
+        mock_dm = MagicMock()
+        mock_dm.get_blackhole_device_id.return_value = 2
+        mock_dm.get_output_device_id.return_value = 0
+        mock_dm.get_output_device_id_by_name.return_value = 5
+
+        with (
+            patch("src.translator.VolcanoClient", return_value=mock_client),
+            patch("src.translator.AudioCapture", return_value=mock_capture),
+            patch(
+                "src.translator.AudioPlayer", return_value=mock_player
+            ) as mock_player_cls,
+            patch("src.translator.AudioDeviceManager", return_value=mock_dm),
+        ):
+            await translator.start()
+
+            # Should resolve by name, not use default
+            mock_dm.get_output_device_id_by_name.assert_called_once_with(
+                "External Headphones"
+            )
+            # AudioPlayer should get the resolved device ID
+            mock_player_cls.assert_called_once_with(device_id=5)
+
+    @pytest.mark.asyncio
+    async def test_start_falls_back_to_default_output(self, mock_config):
+        """Test that start uses default output when no name is configured"""
+        mock_config.output_device_name = ""
+        translator = Translator(mock_config)
+
+        mock_client = AsyncMock()
+        mock_capture = MagicMock()
+        mock_player = MagicMock()
+        mock_dm = MagicMock()
+        mock_dm.get_blackhole_device_id.return_value = 2
+        mock_dm.get_output_device_id.return_value = 0
+
+        with (
+            patch("src.translator.VolcanoClient", return_value=mock_client),
+            patch("src.translator.AudioCapture", return_value=mock_capture),
+            patch(
+                "src.translator.AudioPlayer", return_value=mock_player
+            ) as mock_player_cls,
+            patch("src.translator.AudioDeviceManager", return_value=mock_dm),
+        ):
+            await translator.start()
+
+            # Should NOT try to resolve by name
+            mock_dm.get_output_device_id_by_name.assert_not_called()
+            # Should use default
+            mock_player_cls.assert_called_once_with(device_id=0)
 
     @pytest.mark.asyncio
     async def test_receive_and_queue_audio(self, translator):

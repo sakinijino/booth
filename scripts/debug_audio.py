@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Debug audio capture to verify BlackHole is working"""
+
 import time
 
 import numpy as np

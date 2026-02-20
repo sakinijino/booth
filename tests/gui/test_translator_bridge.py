@@ -179,6 +179,77 @@ async def test_stop_translation_cancels_tasks(qapp):
 # ---------------------------------------------------------------------------
 
 
+# ---------------------------------------------------------------------------
+# check_switchaudio_installed
+# ---------------------------------------------------------------------------
+
+
+def test_check_switchaudio_installed_true(qapp):
+    bridge = TranslatorBridge()
+
+    mock_mgr = MagicMock()
+    mock_mgr.check_switchaudio_installed.return_value = True
+
+    with patch("gui.translator_bridge.AudioDeviceManager", return_value=mock_mgr):
+        result = bridge.check_switchaudio_installed()
+
+    assert result is True
+
+
+def test_check_switchaudio_installed_false(qapp):
+    bridge = TranslatorBridge()
+
+    mock_mgr = MagicMock()
+    mock_mgr.check_switchaudio_installed.return_value = False
+
+    with patch("gui.translator_bridge.AudioDeviceManager", return_value=mock_mgr):
+        result = bridge.check_switchaudio_installed()
+
+    assert result is False
+
+
+# ---------------------------------------------------------------------------
+# list_output_devices
+# ---------------------------------------------------------------------------
+
+
+def test_list_output_devices(qapp):
+    bridge = TranslatorBridge()
+
+    mock_mgr = MagicMock()
+    mock_mgr.list_output_devices.return_value = [
+        "MacBook Pro Speakers",
+        "External Headphones",
+    ]
+
+    with patch("gui.translator_bridge.AudioDeviceManager", return_value=mock_mgr):
+        result = bridge.list_output_devices()
+
+    assert result == ["MacBook Pro Speakers", "External Headphones"]
+
+
+# ---------------------------------------------------------------------------
+# get_current_system_output
+# ---------------------------------------------------------------------------
+
+
+def test_get_current_system_output(qapp):
+    bridge = TranslatorBridge()
+
+    mock_mgr = MagicMock()
+    mock_mgr.get_current_system_output.return_value = "MacBook Pro Speakers"
+
+    with patch("gui.translator_bridge.AudioDeviceManager", return_value=mock_mgr):
+        result = bridge.get_current_system_output()
+
+    assert result == "MacBook Pro Speakers"
+
+
+# ---------------------------------------------------------------------------
+# test_connection
+# ---------------------------------------------------------------------------
+
+
 async def test_test_connection_success(qapp):
     bridge = TranslatorBridge()
     mock_config = MagicMock(spec=AppConfig)

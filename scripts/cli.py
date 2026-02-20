@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 """Booth - Real-time translation client (CLI mode)"""
+
 import argparse
 import asyncio
 import logging
 import signal
 import sys
 from pathlib import Path
+from typing import Optional
 
 # Ensure project root is in sys.path when run as a script
 _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from src.audio_device_manager import AudioDeviceManager
 from src.config import CONFIG_PATH, Config, ConfigError
 from src.translator import Translator, TranslatorError
 
@@ -22,6 +25,64 @@ logging.basicConfig(
     handlers=[logging.StreamHandler(sys.stdout)],
 )
 logger = logging.getLogger(__name__)
+
+
+def check_prerequisites() -> dict:
+    """Check that required tools are installed.
+
+    Returns:
+        Dict with 'blackhole_installed' and 'switchaudio_installed' booleans
+    """
+    dm = AudioDeviceManager()
+    return {
+        "switchaudio_installed": dm.check_switchaudio_installed(),
+        "blackhole_installed": dm.get_blackhole_device_id() is not None,
+    }
+
+
+def select_output_device(
+    devices: list[str],
+    current_device: str | None = None,
+) -> Optional[str]:
+    """Interactive device selection for CLI.
+
+    Args:
+        devices: List of available output device names
+        current_device: Currently active system output device name
+
+    Returns:
+        Selected device name, or None if no valid devices
+    """
+    # Filter out BlackHole from choices
+    choices = [d for d in devices if "BlackHole" not in d]
+
+    if not choices:
+        logger.warning("No output devices available (excluding BlackHole)")
+        return None
+
+    # Determine default choice index (1-based)
+    default_idx = 1
+    if current_device and current_device in choices:
+        default_idx = choices.index(current_device) + 1
+
+    print("\n  Available output devices:")
+    for i, name in enumerate(choices, 1):
+        marker = " (current)" if name == current_device else ""
+        print(f"    [{i}] {name}{marker}")
+
+    while True:
+        try:
+            raw = input(f"\n  Select output device [{default_idx}]: ").strip()
+            if raw == "":
+                return choices[default_idx - 1]
+            idx = int(raw)
+            if 1 <= idx <= len(choices):
+                return choices[idx - 1]
+            print(f"  Please enter a number between 1 and {len(choices)}")
+        except ValueError:
+            print(f"  Please enter a number between 1 and {len(choices)}")
+        except (EOFError, KeyboardInterrupt):
+            return choices[default_idx - 1]
 
 
 class GracefulShutdown:
@@ -58,17 +119,18 @@ async def run_translator(config: Config) -> int:
         logger.info("=" * 60)
         logger.info("Booth - Real-time Translation Client")
         logger.info("=" * 60)
-        logger.info(f"Translation: {config.source_language} → {config.target_language}")
+        logger.info(
+            f"Translation: {config.source_language} -> {config.target_language}"
+        )
         logger.info(f"Mode: {config.mode}")
-        logger.info("")
-        logger.info("SETUP INSTRUCTIONS:")
-        logger.info("  1. Set System Settings → Sound → Output to 'BlackHole 2ch'")
-        logger.info("  2. Translation audio will play through your built-in speakers")
-        logger.info("  3. Press Ctrl+C to stop")
+        if config.output_device_name:
+            logger.info(f"Output: {config.output_device_name}")
         logger.info("=" * 60)
 
         # Start translator (includes device management)
         await translator.start()
+
+        logger.info("Press Ctrl+C to stop")
 
         # Create three concurrent tasks
         capture_task = asyncio.create_task(translator._run_translation_loop())
@@ -163,6 +225,36 @@ Examples:
             config.source_language = args.source_lang
         if args.target_lang:
             config.target_language = args.target_lang
+
+        # Check prerequisites
+        prereqs = check_prerequisites()
+
+        if not prereqs["blackhole_installed"]:
+            logger.error(
+                "BlackHole 2ch is not installed. Please install it: brew install blackhole-2ch"
+            )
+            sys.exit(1)
+
+        # Interactive device selection (if SwitchAudioSource available)
+        if prereqs["switchaudio_installed"]:
+            dm = AudioDeviceManager()
+            current_device = dm.get_current_system_output()
+            available_devices = dm.list_output_devices()
+
+            if available_devices:
+                selected = select_output_device(
+                    available_devices, current_device=current_device
+                )
+                if selected:
+                    config.output_device_name = selected
+                    logger.info(f"Output device: {selected}")
+        else:
+            logger.warning(
+                "SwitchAudioSource not installed - cannot auto-switch audio.\n"
+                "  Install with: brew install switchaudio-osx\n"
+                "  Without it, manually set System Settings -> Sound -> Output "
+                "to 'BlackHole 2ch'"
+            )
 
         # Run translator
         exit_code = asyncio.run(run_translator(config))

@@ -108,8 +108,23 @@ class BoothApp:
             return
 
         self.state_manager.set_state(AppState.CONNECTING)
-        self.state_manager.save_running_state(True)
-        asyncio.ensure_future(self.bridge.start_translation(config))
+        asyncio.ensure_future(self._do_start(config))
+
+    async def _do_start(self, config):
+        await self.bridge.start_translation(config)
+        # Save running state with original device for crash recovery
+        original_device = None
+        if (
+            self.bridge.is_running
+            and self.bridge._translator
+            and self.bridge._translator.device_manager
+        ):
+            original_device = (
+                self.bridge._translator.device_manager.original_output_device
+            )
+        self.state_manager.save_running_state(
+            True, original_output_device=original_device
+        )
 
     def _stop_translation(self):
         asyncio.ensure_future(self._do_stop())

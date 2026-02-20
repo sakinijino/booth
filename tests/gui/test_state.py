@@ -157,6 +157,48 @@ def test_state_manager_crash_recovery_detected(qapp, tmp_path, monkeypatch):
     assert not state_file.exists()
 
 
+def test_state_manager_save_running_state_with_device(qapp, tmp_path, monkeypatch):
+    state_file = tmp_path / "state.json"
+    monkeypatch.setattr("gui.state.STATE_FILE", state_file)
+    monkeypatch.setattr("gui.state.CONFIG_PATH", tmp_path / "config.json")
+
+    with patch("gui.state.AppConfig.load", return_value=AppConfig()):
+        manager = StateManager()
+
+    manager.save_running_state(True, original_output_device="MacBook Pro Speakers")
+
+    data = json.loads(state_file.read_text())
+    assert data["was_translating"] is True
+    assert data["original_output_device"] == "MacBook Pro Speakers"
+
+
+def test_state_manager_crash_recovery_restores_device(qapp, tmp_path, monkeypatch):
+    """On crash recovery, restore original output device via SwitchAudioSource"""
+    state_file = tmp_path / "state.json"
+    state_file.write_text(
+        json.dumps(
+            {
+                "was_translating": True,
+                "original_output_device": "MacBook Pro Speakers",
+            }
+        )
+    )
+    monkeypatch.setattr("gui.state.STATE_FILE", state_file)
+
+    with patch("gui.state.AppConfig.load", return_value=AppConfig()):
+        manager = StateManager()
+
+    with patch("gui.state.AudioDeviceManager") as mock_dm_cls:
+        mock_dm = mock_dm_cls.return_value
+        mock_dm.set_system_output.return_value = True
+
+        result = manager.check_crash_recovery()
+
+    assert result is True
+    mock_dm.set_system_output.assert_called_once_with("MacBook Pro Speakers")
+    assert not state_file.exists()
+
+
 def test_state_manager_no_crash_recovery(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr("gui.state.STATE_FILE", tmp_path / "no_state.json")
 

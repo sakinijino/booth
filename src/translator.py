@@ -58,7 +58,25 @@ class Translator:
 
             # Get device IDs
             blackhole_id = self.device_manager.get_blackhole_device_id()
-            output_id = self.device_manager.get_output_device_id()
+
+            # Resolve output device: use configured name if set, else default
+            output_id = None
+            if self.config.output_device_name:
+                output_id = self.device_manager.get_output_device_id_by_name(
+                    self.config.output_device_name
+                )
+                if output_id is not None:
+                    logger.info(
+                        f"Using configured output device: "
+                        f"{self.config.output_device_name} (id={output_id})"
+                    )
+                else:
+                    logger.warning(
+                        f"Configured output device '{self.config.output_device_name}' "
+                        f"not found, falling back to default"
+                    )
+            if output_id is None:
+                output_id = self.device_manager.get_output_device_id()
 
             # Initialize Volcano API client
             self.client = VolcanoClient(self.config)

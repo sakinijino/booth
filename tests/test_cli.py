@@ -1,0 +1,117 @@
+"""Tests for CLI device selection flow"""
+
+from unittest.mock import MagicMock, patch
+
+from scripts.cli import select_output_device
+
+
+def test_select_output_device_interactive():
+    """Test interactive device selection"""
+    devices = ["MacBook Pro Speakers", "External Headphones", "BlackHole 2ch"]
+
+    with patch("builtins.input", return_value="2"):
+        result = select_output_device(devices)
+
+    assert result == "External Headphones"
+
+
+def test_select_output_device_default():
+    """Test pressing enter selects first non-BlackHole device"""
+    devices = ["MacBook Pro Speakers", "External Headphones", "BlackHole 2ch"]
+
+    with patch("builtins.input", return_value=""):
+        result = select_output_device(devices)
+
+    assert result == "MacBook Pro Speakers"
+
+
+def test_select_output_device_filters_blackhole():
+    """Test that BlackHole is excluded from choices"""
+    devices = ["MacBook Pro Speakers", "BlackHole 2ch", "External Headphones"]
+
+    with patch("builtins.input", return_value="1"):
+        result = select_output_device(devices)
+
+    # BlackHole should be filtered, so choice 1 = MacBook Pro Speakers
+    assert result == "MacBook Pro Speakers"
+
+
+def test_select_output_device_invalid_then_valid():
+    """Test handling invalid input then valid input"""
+    devices = ["MacBook Pro Speakers", "External Headphones"]
+
+    with patch("builtins.input", side_effect=["abc", "0", "5", "1"]):
+        result = select_output_device(devices)
+
+    assert result == "MacBook Pro Speakers"
+
+
+def test_select_output_device_marks_current():
+    """Test that current device is marked in list"""
+    devices = ["MacBook Pro Speakers", "External Headphones"]
+
+    with patch("builtins.input", return_value=""):
+        result = select_output_device(devices, current_device="External Headphones")
+
+    # Default should be the current device
+    assert result == "External Headphones"
+
+
+def test_select_output_device_empty_list():
+    """Test with no available devices"""
+    result = select_output_device([])
+
+    assert result is None
+
+
+def test_select_output_device_only_blackhole():
+    """Test with only BlackHole available"""
+    devices = ["BlackHole 2ch"]
+
+    result = select_output_device(devices)
+
+    assert result is None
+
+
+def test_check_switchaudio_warning():
+    """Test CLI warns when SwitchAudioSource is not installed"""
+    from scripts.cli import check_prerequisites
+
+    mock_dm = MagicMock()
+    mock_dm.check_switchaudio_installed.return_value = False
+    mock_dm.get_blackhole_device_id.return_value = 2
+
+    with patch("scripts.cli.AudioDeviceManager", return_value=mock_dm):
+        result = check_prerequisites()
+
+    assert result["switchaudio_installed"] is False
+    assert result["blackhole_installed"] is True
+
+
+def test_check_prerequisites_all_installed():
+    """Test prerequisite check when everything is installed"""
+    from scripts.cli import check_prerequisites
+
+    mock_dm = MagicMock()
+    mock_dm.check_switchaudio_installed.return_value = True
+    mock_dm.get_blackhole_device_id.return_value = 2
+
+    with patch("scripts.cli.AudioDeviceManager", return_value=mock_dm):
+        result = check_prerequisites()
+
+    assert result["switchaudio_installed"] is True
+    assert result["blackhole_installed"] is True
+
+
+def test_check_prerequisites_no_blackhole():
+    """Test prerequisite check when BlackHole is missing"""
+    from scripts.cli import check_prerequisites
+
+    mock_dm = MagicMock()
+    mock_dm.check_switchaudio_installed.return_value = True
+    mock_dm.get_blackhole_device_id.return_value = None
+
+    with patch("scripts.cli.AudioDeviceManager", return_value=mock_dm):
+        result = check_prerequisites()
+
+    assert result["blackhole_installed"] is False

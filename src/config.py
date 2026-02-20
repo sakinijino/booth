@@ -24,6 +24,7 @@ class Config:
     source_language: str = "en"
     target_language: str = "zh"
     mode: str = "s2s"
+    output_device_name: str = ""
 
     def is_valid(self) -> bool:
         """Return True if all required API credentials are filled."""

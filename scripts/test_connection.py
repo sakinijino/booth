@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Simple test script to verify connection to Volcano Engine API"""
+
 import asyncio
 import logging
 import sys

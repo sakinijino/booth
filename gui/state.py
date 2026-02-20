@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import QObject, Signal
 
+from src.audio_device_manager import AudioDeviceManager
 from src.config import CONFIG_PATH, Config
 
 logger = logging.getLogger(__name__)
@@ -43,7 +44,6 @@ class AppConfig(Config):
     font_size: int = 14
     show_source_text: bool = True
     auto_scroll: bool = True
-    output_device_name: str = ""
     onboarding_completed: bool = False
 
     def save(self) -> None:
@@ -108,13 +108,34 @@ class StateManager(QObject):
         self._translation_history = []
 
     def check_crash_recovery(self) -> bool:
-        """Return True if the app crashed mid-translation last run."""
+        """Return True if the app crashed mid-translation last run.
+
+        If the previous session stored an original_output_device, attempt
+        to restore it via SwitchAudioSource.
+        """
         if STATE_FILE.exists():
             try:
                 with open(STATE_FILE) as f:
                     data = json.load(f)
                 if data.get("was_translating", False):
                     logger.info("Detected previous crash during translation")
+
+                    # Restore original audio output if saved
+                    original_device = data.get("original_output_device")
+                    if original_device:
+                        try:
+                            dm = AudioDeviceManager()
+                            if dm.set_system_output(original_device):
+                                logger.info(
+                                    f"Restored audio output to: {original_device}"
+                                )
+                            else:
+                                logger.warning(
+                                    f"Could not restore audio output to: {original_device}"
+                                )
+                        except Exception as e:
+                            logger.warning(f"Error restoring audio output: {e}")
+
                     STATE_FILE.unlink()
                     return True
             except Exception:
@@ -122,8 +143,21 @@ class StateManager(QObject):
             STATE_FILE.unlink(missing_ok=True)
         return False
 
-    def save_running_state(self, is_translating: bool) -> None:
-        """Persist running state for crash recovery."""
+    def save_running_state(
+        self,
+        is_translating: bool,
+        original_output_device: str | None = None,
+    ) -> None:
+        """Persist running state for crash recovery.
+
+        Args:
+            is_translating: Whether translation is currently active
+            original_output_device: The system output device before switching
+                to BlackHole, so it can be restored on crash recovery
+        """
         CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        data: dict = {"was_translating": is_translating}
+        if original_output_device:
+            data["original_output_device"] = original_output_device
         with open(STATE_FILE, "w") as f:
-            json.dump({"was_translating": is_translating}, f)
+            json.dump(data, f)
