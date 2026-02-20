@@ -2,7 +2,9 @@
 
 from unittest.mock import MagicMock, patch
 
-from scripts.cli import select_output_device
+import pytest
+
+from scripts.cli import select_output_device, validate_language
 
 
 def test_select_output_device_interactive():
@@ -115,3 +117,32 @@ def test_check_prerequisites_no_blackhole():
         result = check_prerequisites()
 
     assert result["blackhole_installed"] is False
+
+
+class TestValidateLanguage:
+    """Test CLI language code validation"""
+
+    def test_valid_language_passes(self):
+        """Supported language codes should pass validation"""
+        # Should not raise
+        validate_language("en", "source")
+        validate_language("zh", "target")
+        validate_language("ja", "source")
+
+    def test_unsupported_language_exits(self, capsys):
+        """Unsupported language code should print error and exit"""
+        with pytest.raises(SystemExit) as exc_info:
+            validate_language("ko", "source")
+        assert exc_info.value.code == 1
+        captured = capsys.readouterr()
+        assert "ko" in captured.err
+        assert "en" in captured.err  # should list supported languages
+
+    def test_error_message_shows_all_supported(self, capsys):
+        """Error message should list all supported language codes"""
+        with pytest.raises(SystemExit):
+            validate_language("xx", "target")
+        captured = capsys.readouterr()
+        # All supported codes should appear in the error
+        for code in ("en", "zh", "ja", "de", "fr", "es", "pt", "id"):
+            assert code in captured.err

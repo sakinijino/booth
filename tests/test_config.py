@@ -4,7 +4,27 @@ import json
 
 import pytest
 
-from src.config import Config, ConfigError
+from src.config import SUPPORTED_LANGUAGES, Config, ConfigError
+
+
+class TestSupportedLanguages:
+    """Test SUPPORTED_LANGUAGES constant"""
+
+    def test_contains_expected_languages(self):
+        """All API-supported languages should be present"""
+        expected_codes = {"zh", "en", "ja", "de", "fr", "es", "pt", "id"}
+        assert set(SUPPORTED_LANGUAGES.keys()) == expected_codes
+
+    def test_does_not_contain_korean(self):
+        """Korean is not supported by the Volcano AST API"""
+        assert "ko" not in SUPPORTED_LANGUAGES
+
+    def test_each_entry_has_display_name(self):
+        """Every language code should have a non-empty display name"""
+        for code, name in SUPPORTED_LANGUAGES.items():
+            assert (
+                isinstance(name, str) and name.strip()
+            ), f"Language '{code}' has empty display name"
 
 
 class TestConfig:

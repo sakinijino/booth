@@ -6,6 +6,19 @@ from pathlib import Path
 
 CONFIG_PATH = Path.home() / ".booth" / "config.json"
 
+# 火山引擎 AST API 支持的语言
+# API 升级后只需在此处增减
+SUPPORTED_LANGUAGES: dict[str, str] = {
+    "zh": "中文",
+    "en": "English",
+    "ja": "日本語",
+    "de": "Deutsch",
+    "fr": "Français",
+    "es": "Español",
+    "pt": "Português",
+    "id": "Bahasa Indonesia",
+}
+
 
 class ConfigError(Exception):
     """Raised when there's an error loading or validating configuration"""

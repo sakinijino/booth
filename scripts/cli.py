@@ -15,7 +15,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from src.audio_device_manager import AudioDeviceManager
-from src.config import CONFIG_PATH, Config, ConfigError
+from src.config import CONFIG_PATH, SUPPORTED_LANGUAGES, Config, ConfigError
 from src.translator import Translator, TranslatorError
 
 # Configure logging
@@ -83,6 +83,26 @@ def select_output_device(
             print(f"  Please enter a number between 1 and {len(choices)}")
         except (EOFError, KeyboardInterrupt):
             return choices[default_idx - 1]
+
+
+def validate_language(code: str, label: str) -> None:
+    """Validate that a language code is supported by the API.
+
+    Args:
+        code: Language code to validate (e.g. "en", "zh")
+        label: Human-readable label for error messages (e.g. "source", "target")
+
+    Raises:
+        SystemExit: if the code is not in SUPPORTED_LANGUAGES
+    """
+    if code not in SUPPORTED_LANGUAGES:
+        supported = ", ".join(f"{c} ({n})" for c, n in SUPPORTED_LANGUAGES.items())
+        print(
+            f"Error: unsupported {label} language '{code}'\n"
+            f"Supported languages: {supported}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
 
 class GracefulShutdown:
@@ -220,10 +240,12 @@ Examples:
         logger.info(f"Loading configuration from {args.config}")
         config = Config.load(args.config)
 
-        # Override language settings if provided
+        # Override language settings if provided, with validation
         if args.source_lang:
+            validate_language(args.source_lang, "source")
             config.source_language = args.source_lang
         if args.target_lang:
+            validate_language(args.target_lang, "target")
             config.target_language = args.target_lang
 
         # Check prerequisites

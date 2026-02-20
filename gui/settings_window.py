@@ -22,15 +22,9 @@ from PySide6.QtWidgets import (
 
 from gui.state import StateManager
 from gui.styles import font
+from src.config import SUPPORTED_LANGUAGES
 
 logger = logging.getLogger(__name__)
-
-LANGUAGES = {
-    "en": "English",
-    "zh": "中文",
-    "ja": "日本語",
-    "ko": "한국어",
-}
 
 
 class SettingsWindow(QDialog):
@@ -72,7 +66,7 @@ class SettingsWindow(QDialog):
         form.setSpacing(8)
 
         self._source_lang = QComboBox()
-        for code, name in LANGUAGES.items():
+        for code, name in SUPPORTED_LANGUAGES.items():
             self._source_lang.addItem(name, code)
         idx = self._source_lang.findData(self.state_manager.config.source_language)
         if idx >= 0:
@@ -81,7 +75,7 @@ class SettingsWindow(QDialog):
         form.addRow("源语言", self._source_lang)
 
         self._target_lang = QComboBox()
-        for code, name in LANGUAGES.items():
+        for code, name in SUPPORTED_LANGUAGES.items():
             self._target_lang.addItem(name, code)
         idx = self._target_lang.findData(self.state_manager.config.target_language)
         if idx >= 0:
