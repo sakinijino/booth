@@ -8,10 +8,9 @@
 
 **Booth** 是一款 macOS 实时同声传译客户端，捕获系统音频（YouTube、飞书、Zoom 等任意应用），通过火山引擎 AST API 进行翻译，并以语音形式播放译文。
 
-**当前状态：v0.3**
+**当前状态：v1.0**
 - ✅ 核心翻译流水线（音频捕获 → API 翻译 → 音频播放）
 - ✅ macOS Dock GUI（PySide6 + qasync）
-- ✅ 音频反馈回路已修复（输入/输出设备隔离）
 - ✅ 自动设备检测
 - ✅ 自动音频切换（SwitchAudioSource 集成）
 - ✅ CLI / GUI 输出设备选择
@@ -72,10 +71,6 @@ tests/
 ├── test_config.py
 ├── test_translator.py
 └── test_volcano_client.py
-docs/
-├── PRD.md                      # 产品需求文档
-├── TECH_DECISION.md            # GUI 框架选型说明（PySide6 + qasync）
-└── UX_SPEC.md                  # 界面交互规格
 ```
 
 ---
@@ -366,6 +361,3 @@ async with VolcanoClient(config) as client:
 
 - 火山引擎 AST 文档：https://www.volcengine.com/docs/6561/1756902
 - 参考实现：`./ve_ast_demo/ast_demo.py`
-- 产品设计文档：`docs/PRD.md`
-- 技术选型：`docs/TECH_DECISION.md`
-- UX 规格：`docs/UX_SPEC.md`

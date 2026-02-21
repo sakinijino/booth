@@ -4,11 +4,9 @@ macOS 实时同声传译客户端，捕获系统音频并通过火山引擎 API 
 
 ## 功能
 
-- **Dock 应用**：标准 macOS 应用形态，Dock 图标 + 顶部菜单栏显示"Booth"
 - **系统音频捕获**：通过 BlackHole 虚拟声卡捕获任意应用的音频（YouTube、飞书、Zoom 等）
 - **实时翻译**：接入火山引擎 AST（音频语音翻译）API，延迟低
 - **语音播放**：翻译结果以语音形式从扬声器播出
-- **无反馈回路**：翻译语音输出到真实扬声器，不会被再次捕获
 
 ## 前置依赖
 
@@ -20,7 +18,7 @@ macOS 实时同声传译客户端，捕获系统音频并通过火山引擎 API 
 ### 系统级依赖（Homebrew）
 
 ```bash
-brew install ffmpeg portaudio blackhole-2ch
+brew install ffmpeg portaudio blackhole-2ch switchaudio-osx
 ```
 
 ### 火山引擎 API
@@ -61,14 +59,6 @@ uv sync
 GUI 与 CLI 共用同一份配置文件，无需重复填写。
 
 ## 使用
-
-### 音频路由设置（必须）
-
-将系统声音输出切换到 BlackHole：
-
-**系统设置 → 声音 → 输出 → BlackHole 2ch**
-
-应用会自动将翻译语音输出到真实扬声器（非 BlackHole），避免回路。
 
 ### 启动 GUI 应用
 
@@ -138,18 +128,7 @@ uv run pytest
 uv run pytest --cov=src --cov-report=html
 ```
 
-## 故障排查
-
-| 问题 | 检查项 |
-|------|--------|
-| 无音频输入 | 系统输出是否已切换到 BlackHole？`uv run python scripts/debug_audio.py` |
-| API 连接失败 | 凭据是否正确？`uv run python scripts/test_connection.py` |
-| 无翻译语音输出 | 扬声器音量是否正常？加 `--debug` 查看日志 |
-
 ## 参考资料
 
 - [火山引擎 AST 文档](https://www.volcengine.com/docs/6561/1756902)
 - [BlackHole 虚拟声卡](https://github.com/ExistentialAudio/BlackHole)
-- [产品需求文档](docs/PRD.md)
-- [技术选型](docs/TECH_DECISION.md)
-- [UX 设计规格](docs/UX_SPEC.md)
