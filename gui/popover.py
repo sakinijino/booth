@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QSlider,
     QStackedWidget,
     QTextEdit,
     QVBoxLayout,
@@ -30,6 +31,7 @@ class PopoverWindow(QWidget):
     open_floating_panel = Signal()
     start_requested = Signal()
     stop_requested = Signal()
+    volume_changed = Signal(float)
 
     def __init__(self, state_manager: StateManager, parent=None):
         super().__init__(parent)
@@ -176,9 +178,7 @@ class PopoverWindow(QWidget):
         status_layout.addStretch()
 
         self._elapsed_label = QLabel("00:00")
-        self._elapsed_label.setStyleSheet(
-            "color: rgba(128,128,128,0.8); font-size: 12px;"
-        )
+        self._elapsed_label.setStyleSheet("color: rgba(128,128,128,0.8); font-size: 12px;")
         status_layout.addWidget(self._elapsed_label)
         layout.addWidget(status_frame)
 
@@ -201,6 +201,29 @@ class PopoverWindow(QWidget):
         self._translation_area.setMinimumHeight(200)
         self._translation_area.setFont(font(13))
         layout.addWidget(self._translation_area)
+
+        # Volume row
+        volume_row = QHBoxLayout()
+        volume_label = QLabel("音量")
+        volume_label.setFixedWidth(36)
+        volume_row.addWidget(volume_label)
+
+        self._volume_slider = QSlider(Qt.Orientation.Horizontal)
+        self._volume_slider.setRange(0, 150)
+        self._volume_slider.setSingleStep(5)
+        self._volume_slider.setPageStep(10)
+        self._volume_slider.setValue(100)
+        volume_row.addWidget(self._volume_slider)
+
+        self._volume_pct_label = QLabel("100%")
+        self._volume_pct_label.setFixedWidth(38)
+        self._volume_pct_label.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
+        volume_row.addWidget(self._volume_pct_label)
+
+        self._volume_slider.valueChanged.connect(self._on_volume_changed)
+        layout.addLayout(volume_row)
 
         # Bottom buttons
         btn_row = QHBoxLayout()
@@ -246,9 +269,7 @@ class PopoverWindow(QWidget):
         self._error_detail = QLabel()
         self._error_detail.setWordWrap(True)
         self._error_detail.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._error_detail.setStyleSheet(
-            "color: rgba(128,128,128,0.8); font-size: 12px;"
-        )
+        self._error_detail.setStyleSheet("color: rgba(128,128,128,0.8); font-size: 12px;")
         error_layout.addWidget(self._error_detail)
 
         layout.addWidget(error_frame)
@@ -315,12 +336,14 @@ class PopoverWindow(QWidget):
         self.state_manager.config.source_language = self._source_lang.currentData()
         self.state_manager.config.target_language = self._target_lang.currentData()
         if self._output_device.currentText():
-            self.state_manager.config.output_device_name = (
-                self._output_device.currentText()
-            )
+            self.state_manager.config.output_device_name = self._output_device.currentText()
         self._start_btn.setEnabled(False)
         self._start_btn.setText("连接中...")
         self.start_requested.emit()
+
+    def _on_volume_changed(self, value: int):
+        self._volume_pct_label.setText(f"{value}%")
+        self.volume_changed.emit(value / 100.0)
 
     def _on_stop_clicked(self):
         self.stop_requested.emit()
@@ -393,6 +416,7 @@ class PopoverWindow(QWidget):
         self._status_dot.setText("🔵")
         self._status_label.setText("翻译中")
         self._elapsed_label.setText("00:00")
+        self._volume_slider.setValue(100)
         self._stack.setCurrentWidget(self._translating_view)
         self.setFixedHeight(min(420, self.sizeHint().height()))
 

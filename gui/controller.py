@@ -43,6 +43,7 @@ class BoothApp:
         self.popover.stop_requested.connect(self._stop_translation)
         self.popover.open_settings.connect(self._show_settings)
         self.popover.open_floating_panel.connect(self._show_floating_panel)
+        self.popover.volume_changed.connect(self._on_volume_changed)
 
         # Connect bridge signals
         self.bridge.translation_received.connect(self.state_manager.add_translation)
@@ -53,9 +54,7 @@ class BoothApp:
 
         # Check for crash recovery
         if self.state_manager.check_crash_recovery():
-            logger.info(
-                "Recovered from previous crash - audio devices should be restored"
-            )
+            logger.info("Recovered from previous crash - audio devices should be restored")
 
         # Show onboarding for first-time users; otherwise show main window.
         if self.state_manager.state == AppState.UNCONFIGURED:
@@ -101,9 +100,7 @@ class BoothApp:
     def _start_translation(self):
         config = self.state_manager.config
         if not config.is_valid():
-            self.state_manager.error_occurred.emit(
-                "API 未配置", "请先在设置中填写 API 凭据"
-            )
+            self.state_manager.error_occurred.emit("API 未配置", "请先在设置中填写 API 凭据")
             self.state_manager.set_state(AppState.ERROR)
             return
 
@@ -119,12 +116,8 @@ class BoothApp:
             and self.bridge._translator
             and self.bridge._translator.device_manager
         ):
-            original_device = (
-                self.bridge._translator.device_manager.original_output_device
-            )
-        self.state_manager.save_running_state(
-            True, original_output_device=original_device
-        )
+            original_device = self.bridge._translator.device_manager.original_output_device
+        self.state_manager.save_running_state(True, original_output_device=original_device)
 
     def _stop_translation(self):
         asyncio.ensure_future(self._do_stop())
@@ -147,6 +140,10 @@ class BoothApp:
         self.state_manager.error_occurred.emit(title, detail)
         self.state_manager.set_state(AppState.ERROR)
         self.state_manager.save_running_state(False)
+
+    def _on_volume_changed(self, volume: float):
+        if self.bridge._translator and self.bridge._translator.player:
+            self.bridge._translator.player.set_volume(volume)
 
     def _on_elapsed_tick(self, seconds: int):
         self.state_manager.elapsed_time_updated.emit(seconds)

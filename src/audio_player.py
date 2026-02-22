@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 import sys
+import threading
 from typing import Dict, Optional
 
 import ffmpeg
@@ -44,6 +45,8 @@ class AudioPlayer:
         self.stream: Optional[sd.OutputStream] = None
         self.is_playing: bool = False
         self._device_id: Optional[int] = device_id
+        self._volume: float = 1.0
+        self._volume_lock = threading.Lock()
 
     def start(self) -> None:
         """
@@ -152,9 +155,27 @@ class AudioPlayer:
         if self.CHANNELS > 1:
             audio_array = audio_array.reshape(-1, self.CHANNELS)
 
+        # Apply volume scaling
+        audio_array = self._apply_volume(audio_array)
+
         # Play PCM audio
         assert self.stream is not None, "AudioPlayer.start() must be called before play()"
         self.stream.write(audio_array)
+
+    def set_volume(self, volume: float) -> None:
+        """Set playback volume, clamped to [0.0, 1.5]."""
+        clamped = max(0.0, min(1.5, volume))
+        with self._volume_lock:
+            self._volume = clamped
+
+    def _apply_volume(self, audio_array: np.ndarray) -> np.ndarray:
+        """Scale PCM samples by current volume (thread-safe)."""
+        with self._volume_lock:
+            volume = self._volume
+        if volume == 1.0:
+            return audio_array  # fast path — no copy
+        scaled = audio_array.astype(np.float32) * volume
+        return np.clip(scaled, -32768, 32767).astype(np.int16)
 
     def _find_output_device(self) -> Optional[int]:
         """
