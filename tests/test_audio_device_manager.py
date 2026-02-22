@@ -426,3 +426,26 @@ def test_context_manager(mock_restore, mock_setup, device_manager):
         mock_setup.assert_called_once()
 
     mock_restore.assert_called_once()
+
+
+class TestCheckBrewInstalled:
+    def test_brew_installed(self, device_manager):
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0)
+            assert device_manager.check_brew_installed() is True
+            mock_run.assert_called_once_with(["brew", "--version"], capture_output=True, timeout=5)
+
+    def test_brew_not_found(self, device_manager):
+        with patch("subprocess.run", side_effect=FileNotFoundError):
+            assert device_manager.check_brew_installed() is False
+
+    def test_brew_timeout(self, device_manager):
+        import subprocess as subprocess_module
+
+        with patch("subprocess.run", side_effect=subprocess_module.TimeoutExpired("brew", 5)):
+            assert device_manager.check_brew_installed() is False
+
+    def test_brew_nonzero_returncode(self, device_manager):
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = MagicMock(returncode=1)
+            assert device_manager.check_brew_installed() is False

@@ -2,6 +2,8 @@
 
 import asyncio
 import logging
+import os
+import sys
 from typing import Dict, Optional
 
 import ffmpeg
@@ -9,6 +11,14 @@ import numpy as np
 import sounddevice as sd
 
 logger = logging.getLogger(__name__)
+
+
+def _get_ffmpeg_path() -> str:
+    """Prefer bundled ffmpeg (py2app Contents/MacOS/), fall back to PATH."""
+    bundled = os.path.join(os.path.dirname(sys.executable), "ffmpeg")
+    if os.path.isfile(bundled) and os.access(bundled, os.X_OK):
+        return bundled
+    return "ffmpeg"
 
 
 class AudioPlayerError(Exception):
@@ -121,7 +131,7 @@ class AudioPlayer:
                 ac=self.CHANNELS,
                 ar=self.SAMPLE_RATE,
             )
-            .run_async(pipe_stdin=True, pipe_stdout=True, pipe_stderr=True)
+            .run_async(pipe_stdin=True, pipe_stdout=True, pipe_stderr=True, cmd=_get_ffmpeg_path())
         )
 
         # Send opus data and get PCM output
@@ -143,9 +153,7 @@ class AudioPlayer:
             audio_array = audio_array.reshape(-1, self.CHANNELS)
 
         # Play PCM audio
-        assert (
-            self.stream is not None
-        ), "AudioPlayer.start() must be called before play()"
+        assert self.stream is not None, "AudioPlayer.start() must be called before play()"
         self.stream.write(audio_array)
 
     def _find_output_device(self) -> Optional[int]:
@@ -168,13 +176,8 @@ class AudioPlayer:
 
                 # Find first non-BlackHole output device
                 for idx, device in enumerate(devices):
-                    if (
-                        device["max_output_channels"] > 0
-                        and "BlackHole" not in device["name"]
-                    ):
-                        logger.info(
-                            f"Using alternative output device: {device['name']} (id={idx})"
-                        )
+                    if device["max_output_channels"] > 0 and "BlackHole" not in device["name"]:
+                        logger.info(f"Using alternative output device: {device['name']} (id={idx})")
                         return idx
 
                 logger.warning(

@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 
 from gui.state import StateManager
 from gui.styles import font
+from gui.translator_bridge import TranslatorBridge
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +35,7 @@ class OnboardingWindow(QWidget):
         self._current_step = 0
 
         self.setWindowTitle("Booth 设置向导")
-        self.setFixedSize(340, 380)
+        self.setFixedSize(360, 480)
 
         main_layout = QVBoxLayout(self)
         main_layout.setContentsMargins(20, 20, 20, 20)
@@ -102,69 +103,116 @@ class OnboardingWindow(QWidget):
     def _build_blackhole_page(self) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setSpacing(12)
+        layout.setSpacing(8)
 
         title = QLabel("步骤 1/2: 安装音频工具")
         title.setFont(font(15, QFont.Weight.DemiBold))
         layout.addWidget(title)
 
-        desc = QLabel(
-            "Booth 需要 BlackHole 捕获系统声音，以及 SwitchAudioSource 自动切换音频输出。"
-        )
+        desc = QLabel("Booth 需要以下三个工具才能正常工作。")
         desc.setWordWrap(True)
         desc.setStyleSheet("font-size: 13px; color: rgba(128,128,128,0.8);")
         layout.addWidget(desc)
 
-        # Detection status
-        self._bh_status_frame = QFrame()
-        self._bh_status_frame.setStyleSheet(
-            "QFrame { border: 1px solid rgba(128,128,128,0.2); border-radius: 8px; padding: 12px; }"
+        # --- Homebrew frame ---
+        self._brew_status_frame = QFrame()
+        self._brew_status_frame.setObjectName("brewStatusFrame")
+        self._set_frame_state(self._brew_status_frame, "default")
+        brew_layout = QVBoxLayout(self._brew_status_frame)
+        brew_layout.setContentsMargins(0, 0, 0, 0)
+        brew_layout.setSpacing(6)
+        brew_top = QHBoxLayout()
+        brew_name = QLabel("Homebrew")
+        brew_name.setFont(font(13, QFont.Weight.DemiBold))
+        brew_top.addWidget(brew_name)
+        brew_top.addStretch()
+        self._brew_status_label = QLabel("正在检测...")
+        self._brew_status_label.setFont(font(12))
+        brew_top.addWidget(self._brew_status_label)
+        brew_layout.addLayout(brew_top)
+        self._install_brew_btn = QPushButton("安装 Homebrew ↗")
+        self._install_brew_btn.setObjectName("linkButton")
+        self._install_brew_btn.setStyleSheet(
+            "QPushButton#linkButton { padding: 2px 0px; }"
+            "QPushButton#linkButton:hover { color: #0066DD; }"
         )
-        bh_layout = QVBoxLayout(self._bh_status_frame)
-        self._bh_status_label = QLabel("正在检测...")
-        self._bh_status_label.setFont(font(13))
-        self._bh_status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        bh_layout.addWidget(self._bh_status_label)
-        layout.addWidget(self._bh_status_frame)
+        self._install_brew_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._install_brew_btn.clicked.connect(self._open_brew_site)
+        self._install_brew_btn.hide()
+        brew_layout.addWidget(self._install_brew_btn)
+        layout.addWidget(self._brew_status_frame)
 
-        # Install button
-        self._install_btn = QPushButton("📦 一键安装")
-        self._install_btn.setObjectName("primaryButton")
+        # --- BlackHole frame ---
+        self._bh_status_frame = QFrame()
+        self._bh_status_frame.setObjectName("bhStatusFrame")
+        self._set_frame_state(self._bh_status_frame, "default")
+        bh_layout = QVBoxLayout(self._bh_status_frame)
+        bh_layout.setContentsMargins(0, 0, 0, 0)
+        bh_layout.setSpacing(6)
+        bh_top = QHBoxLayout()
+        bh_name = QLabel("BlackHole 2ch")
+        bh_name.setFont(font(13, QFont.Weight.DemiBold))
+        bh_top.addWidget(bh_name)
+        bh_top.addStretch()
+        self._bh_status_label = QLabel("正在检测...")
+        self._bh_status_label.setFont(font(12))
+        bh_top.addWidget(self._bh_status_label)
+        bh_layout.addLayout(bh_top)
+        self._install_btn = QPushButton("安装 BlackHole")
+        self._install_btn.setObjectName("secondaryButton")
         self._install_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._install_btn.clicked.connect(self._install_blackhole)
-        layout.addWidget(self._install_btn)
+        self._install_btn.hide()
+        bh_btn_row = QHBoxLayout()
+        bh_btn_row.setContentsMargins(0, 0, 0, 0)
+        bh_btn_row.addWidget(self._install_btn)
+        bh_btn_row.addStretch()
+        bh_layout.addLayout(bh_btn_row)
+        layout.addWidget(self._bh_status_frame)
 
-        # Progress bar (hidden initially)
+        # --- SwitchAudioSource frame ---
+        self._sa_status_frame = QFrame()
+        self._sa_status_frame.setObjectName("saStatusFrame")
+        self._set_frame_state(self._sa_status_frame, "default")
+        sa_layout = QVBoxLayout(self._sa_status_frame)
+        sa_layout.setContentsMargins(0, 0, 0, 0)
+        sa_layout.setSpacing(6)
+        sa_top = QHBoxLayout()
+        sa_name = QLabel("SwitchAudioSource")
+        sa_name.setFont(font(13, QFont.Weight.DemiBold))
+        sa_top.addWidget(sa_name)
+        sa_top.addStretch()
+        self._sa_status_label = QLabel("正在检测...")
+        self._sa_status_label.setFont(font(12))
+        sa_top.addWidget(self._sa_status_label)
+        sa_layout.addLayout(sa_top)
+        self._install_sa_btn = QPushButton("安装 SwitchAudioSource")
+        self._install_sa_btn.setObjectName("secondaryButton")
+        self._install_sa_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._install_sa_btn.clicked.connect(self._install_switchaudio)
+        self._install_sa_btn.hide()
+        sa_btn_row = QHBoxLayout()
+        sa_btn_row.setContentsMargins(0, 0, 0, 0)
+        sa_btn_row.addWidget(self._install_sa_btn)
+        sa_btn_row.addStretch()
+        sa_layout.addLayout(sa_btn_row)
+        layout.addWidget(self._sa_status_frame)
+
+        # --- Progress bar (shared) ---
         self._install_progress = QProgressBar()
         self._install_progress.setRange(0, 0)  # Indeterminate
         self._install_progress.hide()
         layout.addWidget(self._install_progress)
 
-        # Manual install link
-        manual_btn = QPushButton("手动安装指南 ↗")
-        manual_btn.setObjectName("linkButton")
-        manual_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        manual_btn.clicked.connect(self._open_blackhole_github)
-        layout.addWidget(manual_btn)
-
-        # SwitchAudioSource detection
-        self._sa_status_frame = QFrame()
-        self._sa_status_frame.setStyleSheet(
-            "QFrame { border: 1px solid rgba(128,128,128,0.2); border-radius: 8px; padding: 12px; }"
-        )
-        sa_layout = QVBoxLayout(self._sa_status_frame)
-        self._sa_status_label = QLabel("正在检测...")
-        self._sa_status_label.setFont(font(13))
-        self._sa_status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        sa_layout.addWidget(self._sa_status_label)
-        layout.addWidget(self._sa_status_frame)
-
-        # SwitchAudioSource install button
-        self._install_sa_btn = QPushButton("📦 安装 SwitchAudioSource")
-        self._install_sa_btn.setObjectName("secondaryButton")
-        self._install_sa_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._install_sa_btn.clicked.connect(self._install_switchaudio)
-        layout.addWidget(self._install_sa_btn)
+        # --- Bottom row ---
+        bottom_row = QHBoxLayout()
+        redetect_btn = QPushButton("🔄 重新检测")
+        redetect_btn.setObjectName("linkButton")
+        redetect_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        redetect_btn.clicked.connect(self._detect_audio_tools)
+        bottom_row.addWidget(redetect_btn)
+        bottom_row.addStretch()
+        layout.addLayout(bottom_row)
 
         layout.addStretch()
 
@@ -173,13 +221,13 @@ class OnboardingWindow(QWidget):
     def _build_api_page(self) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setSpacing(10)
+        layout.setSpacing(4)
 
         title = QLabel("步骤 2/2: 配置翻译服务")
         title.setFont(font(15, QFont.Weight.DemiBold))
         layout.addWidget(title)
 
-        desc = QLabel("请输入火山引擎 API 凭据。")
+        desc = QLabel("请输入火山引擎 API Key。")
         desc.setStyleSheet("font-size: 13px; color: rgba(128,128,128,0.8);")
         layout.addWidget(desc)
 
@@ -188,38 +236,50 @@ class OnboardingWindow(QWidget):
         help_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         help_btn.clicked.connect(self._open_api_help)
         layout.addWidget(help_btn)
+        layout.addSpacing(8)
 
-        # Input fields
-        layout.addWidget(QLabel("App Key"))
+        def _field(label_text, widget):
+            """Return a tight (label + input) group with 4 px internal gap."""
+            grp = QVBoxLayout()
+            grp.setSpacing(4)
+            grp.setContentsMargins(0, 0, 0, 0)
+            grp.addWidget(QLabel(label_text))
+            grp.addWidget(widget)
+            return grp
+
+        # Input fields – groups are separated by 10 px; inside each group only 4 px
         self._app_key_input = QLineEdit()
         self._app_key_input.setPlaceholderText("输入 App Key")
         if self.state_manager.config.app_key:
             self._app_key_input.setText(self.state_manager.config.app_key)
-        layout.addWidget(self._app_key_input)
+        layout.addLayout(_field("App Key", self._app_key_input))
 
-        layout.addWidget(QLabel("Access Key"))
+        layout.addSpacing(10)
         self._access_key_input = QLineEdit()
         self._access_key_input.setEchoMode(QLineEdit.EchoMode.Password)
         self._access_key_input.setPlaceholderText("输入 Access Key")
         if self.state_manager.config.access_key:
             self._access_key_input.setText(self.state_manager.config.access_key)
-        layout.addWidget(self._access_key_input)
+        layout.addLayout(_field("Access Key", self._access_key_input))
 
-        layout.addWidget(QLabel("Resource ID"))
+        layout.addSpacing(10)
         self._resource_id_input = QLineEdit()
         self._resource_id_input.setText(self.state_manager.config.resource_id)
-        layout.addWidget(self._resource_id_input)
+        layout.addLayout(_field("Resource ID", self._resource_id_input))
 
         # Test connection button
+        layout.addSpacing(16)
         test_row = QHBoxLayout()
-        self._test_btn = QPushButton("🔗 测试连接")
-        self._test_btn.setObjectName("secondaryButton")
+        test_row.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        self._test_btn = QPushButton("验证 API Key")
+        self._test_btn.setObjectName("compactButton")
         self._test_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._test_btn.clicked.connect(self._test_connection)
         test_row.addWidget(self._test_btn)
 
         self._test_result = QLabel()
         self._test_result.setStyleSheet("font-size: 12px;")
+        self._test_result.setAlignment(Qt.AlignmentFlag.AlignVCenter)
         test_row.addWidget(self._test_result)
         test_row.addStretch()
         layout.addLayout(test_row)
@@ -295,7 +355,7 @@ class OnboardingWindow(QWidget):
 
         # Trigger detection when entering BlackHole page
         if self._current_step == 1:
-            self._detect_blackhole()
+            self._detect_audio_tools()
 
     def _go_back(self):
         if self._current_step > 0:
@@ -303,32 +363,87 @@ class OnboardingWindow(QWidget):
             self._stack.setCurrentIndex(self._current_step)
             self._update_navigation()
 
-    def _detect_blackhole(self):
+    def _set_frame_state(self, frame: QFrame, state: str) -> None:
+        """Set a status frame's border/background colour.
+
+        Uses object-name scoped selectors (QFrame#name { … }) so the style
+        does NOT cascade into child QLabel / QPushButton widgets.
+        """
+        name = frame.objectName()
+        sel = f"QFrame#{name}"
+        base = "border-radius: 8px; padding: 8px;"
+        if state == "ok":
+            css = (
+                f"{sel} {{ border: 1px solid #34C759; {base}"
+                " background-color: rgba(52,199,89,0.05); }}"
+            )
+        elif state == "error":
+            css = (
+                f"{sel} {{ border: 1px solid #FF3B30; {base}"
+                " background-color: rgba(255,59,48,0.05); }}"
+            )
+        else:
+            css = f"{sel} {{ border: 1px solid rgba(128,128,128,0.2); {base} }}"
+        frame.setStyleSheet(css)
+
+    def _detect_audio_tools(self):
+        """Detect all three required audio tools."""
+        self._detect_brew()
+        self._detect_blackhole_device()
         self._detect_switchaudio()
 
-        from gui.translator_bridge import TranslatorBridge
+    def _detect_brew(self):
+        import os
 
-        bridge = TranslatorBridge()
-        installed = bridge.check_blackhole_installed()
+        installed = (
+            False
+            if os.environ.get("BOOTH_SIMULATE_FRESH")
+            else TranslatorBridge().check_brew_installed()
+        )
         if installed:
-            self._bh_status_label.setText("✅ 已检测到 BlackHole 2ch")
-            self._bh_status_frame.setStyleSheet(
-                "QFrame { border: 1px solid #34C759; border-radius: 8px;"
-                " padding: 12px; background-color: rgba(52,199,89,0.05); }"
-            )
+            self._brew_status_label.setText("✅ 已安装")
+            self._set_frame_state(self._brew_status_frame, "ok")
+            self._install_brew_btn.hide()
+        else:
+            self._brew_status_label.setText("❌ 未检测到")
+            self._set_frame_state(self._brew_status_frame, "error")
+            self._install_brew_btn.show()
+
+    def _detect_blackhole_device(self):
+        import os
+
+        installed = (
+            False
+            if os.environ.get("BOOTH_SIMULATE_FRESH")
+            else TranslatorBridge().check_blackhole_installed()
+        )
+        if installed:
+            self._bh_status_label.setText("✅ 已安装")
+            self._set_frame_state(self._bh_status_frame, "ok")
             self._install_btn.hide()
         else:
-            self._bh_status_label.setText("❌ 未检测到 BlackHole 2ch")
-            self._bh_status_frame.setStyleSheet(
-                "QFrame { border: 1px solid #FF3B30; border-radius: 8px;"
-                " padding: 12px; background-color: rgba(255,59,48,0.05); }"
-            )
+            self._bh_status_label.setText("❌ 未检测到")
+            self._set_frame_state(self._bh_status_frame, "error")
             self._install_btn.show()
 
     def _install_blackhole(self):
+        import os
+
         self._install_btn.hide()
         self._install_progress.show()
-        self._bh_status_label.setText("正在安装 BlackHole 2ch...")
+        self._bh_status_label.setText("正在安装...")
+
+        if os.environ.get("BOOTH_SIMULATE_FRESH"):
+            import asyncio as _asyncio
+
+            async def _dry_install():
+                await _asyncio.sleep(0.5)
+                self._install_progress.hide()
+                self._bh_status_label.setText("✅ 已安装")
+                self._set_frame_state(self._bh_status_frame, "ok")
+
+            asyncio.ensure_future(_dry_install())
+            return
 
         async def _do_install():
             try:
@@ -342,16 +457,13 @@ class OnboardingWindow(QWidget):
                 stdout, stderr = await proc.communicate()
                 if proc.returncode == 0:
                     self._install_progress.hide()
-                    self._bh_status_label.setText("✅ 已检测到 BlackHole 2ch")
-                    self._bh_status_frame.setStyleSheet(
-                        "QFrame { border: 1px solid #34C759; border-radius: 8px;"
-                        " padding: 12px; background-color: rgba(52,199,89,0.05); }"
-                    )
+                    self._bh_status_label.setText("✅ 已安装")
+                    self._set_frame_state(self._bh_status_frame, "ok")
                 else:
                     self._install_progress.hide()
                     self._install_btn.show()
                     error = stderr.decode().strip() or "安装失败"
-                    self._bh_status_label.setText(f"❌ 安装失败: {error[:100]}")
+                    self._bh_status_label.setText(f"❌ 安装失败: {error[:80]}")
             except FileNotFoundError:
                 self._install_progress.hide()
                 self._install_btn.show()
@@ -364,28 +476,38 @@ class OnboardingWindow(QWidget):
         asyncio.ensure_future(_do_install())
 
     def _detect_switchaudio(self):
-        from gui.translator_bridge import TranslatorBridge
+        import os
 
-        bridge = TranslatorBridge()
-        installed = bridge.check_switchaudio_installed()
+        installed = (
+            False
+            if os.environ.get("BOOTH_SIMULATE_FRESH")
+            else TranslatorBridge().check_switchaudio_installed()
+        )
         if installed:
-            self._sa_status_label.setText("✅ 已检测到 SwitchAudioSource")
-            self._sa_status_frame.setStyleSheet(
-                "QFrame { border: 1px solid #34C759; border-radius: 8px;"
-                " padding: 12px; background-color: rgba(52,199,89,0.05); }"
-            )
+            self._sa_status_label.setText("✅ 已安装")
+            self._set_frame_state(self._sa_status_frame, "ok")
             self._install_sa_btn.hide()
         else:
-            self._sa_status_label.setText("❌ 未检测到 SwitchAudioSource")
-            self._sa_status_frame.setStyleSheet(
-                "QFrame { border: 1px solid #FF9500; border-radius: 8px;"
-                " padding: 12px; background-color: rgba(255,149,0,0.05); }"
-            )
+            self._sa_status_label.setText("❌ 未检测到")
+            self._set_frame_state(self._sa_status_frame, "error")
             self._install_sa_btn.show()
 
     def _install_switchaudio(self):
+        import os
+
         self._install_sa_btn.hide()
-        self._sa_status_label.setText("正在安装 SwitchAudioSource...")
+        self._sa_status_label.setText("正在安装...")
+
+        if os.environ.get("BOOTH_SIMULATE_FRESH"):
+            import asyncio as _asyncio
+
+            async def _dry_install():
+                await _asyncio.sleep(0.5)
+                self._sa_status_label.setText("✅ 已安装")
+                self._set_frame_state(self._sa_status_frame, "ok")
+
+            asyncio.ensure_future(_dry_install())
+            return
 
         async def _do_install():
             try:
@@ -398,15 +520,12 @@ class OnboardingWindow(QWidget):
                 )
                 stdout, stderr = await proc.communicate()
                 if proc.returncode == 0:
-                    self._sa_status_label.setText("✅ 已检测到 SwitchAudioSource")
-                    self._sa_status_frame.setStyleSheet(
-                        "QFrame { border: 1px solid #34C759; border-radius: 8px;"
-                        " padding: 12px; background-color: rgba(52,199,89,0.05); }"
-                    )
+                    self._sa_status_label.setText("✅ 已安装")
+                    self._set_frame_state(self._sa_status_frame, "ok")
                 else:
                     self._install_sa_btn.show()
                     error = stderr.decode().strip() or "安装失败"
-                    self._sa_status_label.setText(f"❌ 安装失败: {error[:100]}")
+                    self._sa_status_label.setText(f"❌ 安装失败: {error[:80]}")
             except FileNotFoundError:
                 self._install_sa_btn.show()
                 self._sa_status_label.setText("❌ 未找到 Homebrew，请先安装 Homebrew")
@@ -416,10 +535,10 @@ class OnboardingWindow(QWidget):
 
         asyncio.ensure_future(_do_install())
 
-    def _open_blackhole_github(self):
+    def _open_brew_site(self):
         import webbrowser
 
-        webbrowser.open("https://github.com/ExistentialAudio/BlackHole")
+        webbrowser.open("https://brew.sh")
 
     def _open_api_help(self):
         import webbrowser
@@ -451,11 +570,7 @@ class OnboardingWindow(QWidget):
         self._save_config()
         self._test_btn.setEnabled(False)
         self._test_result.setText("正在测试...")
-        self._test_result.setStyleSheet(
-            "font-size: 12px; color: rgba(128,128,128,0.8);"
-        )
-
-        from gui.translator_bridge import TranslatorBridge
+        self._test_result.setStyleSheet("font-size: 12px; color: rgba(128,128,128,0.8);")
 
         bridge = TranslatorBridge()
 

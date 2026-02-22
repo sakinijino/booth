@@ -33,6 +33,18 @@ class AudioDeviceManager:
 
     # --- SwitchAudioSource integration ---
 
+    def check_brew_installed(self) -> bool:
+        """Check if Homebrew is installed."""
+        try:
+            result = subprocess.run(
+                ["brew", "--version"],
+                capture_output=True,
+                timeout=5,
+            )
+            return result.returncode == 0
+        except (FileNotFoundError, subprocess.TimeoutExpired):
+            return False
+
     def check_switchaudio_installed(self) -> bool:
         """Check if SwitchAudioSource CLI tool is installed.
 
@@ -201,9 +213,7 @@ class AudioDeviceManager:
         """Save current audio device configuration for restoration"""
         try:
             self.original_output_device = self.get_current_system_output()
-            logger.info(
-                f"Saved current audio configuration: {self.original_output_device}"
-            )
+            logger.info(f"Saved current audio configuration: {self.original_output_device}")
         except Exception as e:
             logger.warning(f"Failed to save audio configuration: {e}")
 
@@ -228,9 +238,7 @@ class AudioDeviceManager:
             if self.blackhole_device_name:
                 switched = self.set_system_output(self.blackhole_device_name)
                 if switched:
-                    logger.info(
-                        f"System output auto-switched to {self.blackhole_device_name}"
-                    )
+                    logger.info(f"System output auto-switched to {self.blackhole_device_name}")
                 else:
                     logger.warning(
                         "\n" + "=" * 60 + "\n"
@@ -255,9 +263,7 @@ class AudioDeviceManager:
             if self.original_output_device:
                 switched = self.set_system_output(self.original_output_device)
                 if switched:
-                    logger.info(
-                        f"System output restored to: {self.original_output_device}"
-                    )
+                    logger.info(f"System output restored to: {self.original_output_device}")
                 else:
                     logger.warning(
                         f"Failed to restore system output to "
@@ -299,9 +305,7 @@ class AudioDeviceManager:
 
         # Ensure we're not using BlackHole for output
         if self.default_output_device_id == self.blackhole_device_id:
-            logger.warning(
-                "Default output is BlackHole - translation audio may not be audible"
-            )
+            logger.warning("Default output is BlackHole - translation audio may not be audible")
 
         return self.default_output_device_id
 

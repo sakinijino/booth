@@ -96,9 +96,7 @@ class TranslatorBridge(QObject):
                 if response.event == Type.TTSSentenceStart:
                     translator._current_sentence_audio = []
                 elif (
-                    response.event == Type.TTSResponse
-                    and response.data
-                    and len(response.data) > 0
+                    response.event == Type.TTSResponse and response.data and len(response.data) > 0
                 ):
                     translator._current_sentence_audio.append(response.data)
                 elif response.event == Type.TTSSentenceEnd:
@@ -129,9 +127,7 @@ class TranslatorBridge(QObject):
         try:
             if not self._tasks:
                 return
-            done, pending = await asyncio.wait(
-                self._tasks, return_when=asyncio.FIRST_EXCEPTION
-            )
+            done, pending = await asyncio.wait(self._tasks, return_when=asyncio.FIRST_EXCEPTION)
             for task in done:
                 if task.exception() and self._is_running:
                     exc = task.exception()
@@ -185,6 +181,11 @@ class TranslatorBridge(QObject):
         """Check if SwitchAudioSource CLI tool is available"""
         mgr = AudioDeviceManager()
         return mgr.check_switchaudio_installed()
+
+    def check_brew_installed(self) -> bool:
+        """Check if Homebrew is installed"""
+        mgr = AudioDeviceManager()
+        return mgr.check_brew_installed()
 
     def list_output_devices(self) -> list[str]:
         """List available output devices (via SwitchAudioSource)"""

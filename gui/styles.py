@@ -64,13 +64,33 @@ QPushButton#secondaryButton {
     border-radius: 8px;
     padding: 8px 16px;
     font-size: 14px;
-    min-height: 32px;
+    min-height: 24px;
 }
 QPushButton#secondaryButton:hover {
     background-color: rgba(128, 128, 128, 0.14);
     border-color: rgba(128, 128, 128, 0.42);
 }
 QPushButton#secondaryButton:pressed { background-color: rgba(128, 128, 128, 0.22); }
+
+/* ── Compact button (inline, e.g. "验证 API Key") ───────────────────── */
+
+QPushButton#compactButton {
+    background-color: rgba(128, 128, 128, 0.08);
+    color: palette(text);
+    border: 1px solid rgba(128, 128, 128, 0.22);
+    border-radius: 6px;
+    padding: 4px 12px;
+    font-size: 12px;
+}
+QPushButton#compactButton:hover {
+    background-color: rgba(128, 128, 128, 0.14);
+    border-color: rgba(128, 128, 128, 0.42);
+}
+QPushButton#compactButton:pressed { background-color: rgba(128, 128, 128, 0.22); }
+QPushButton#compactButton:disabled {
+    color: rgba(128, 128, 128, 0.42);
+    border-color: rgba(128, 128, 128, 0.14);
+}
 
 /* ── Link / text button ─────────────────────────────────────────────── */
 

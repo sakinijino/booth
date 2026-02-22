@@ -36,9 +36,7 @@ class SettingsWindow(QDialog):
 
         self.setWindowTitle("设置")
         self.setFixedSize(520, 420)
-        self.setWindowFlags(
-            self.windowFlags() & ~Qt.WindowType.WindowContextHelpButtonHint
-        )
+        self.setWindowFlags(self.windowFlags() & ~Qt.WindowType.WindowContextHelpButtonHint)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -178,6 +176,17 @@ class SettingsWindow(QDialog):
         test_row.addStretch()
         layout.addLayout(test_row)
 
+        steps = QLabel(
+            "获取凭据步骤：\n"
+            "1. 注册火山引擎账号（volcengine.com）\n"
+            "2. 控制台 → 语音技术 → 实时语音翻译 → 开通服务\n"
+            "3. 控制台 → 应用管理 → 创建应用，获取 App Key\n"
+            "4. 控制台 → API 访问密钥，生成 Access Key"
+        )
+        steps.setStyleSheet("font-size: 12px; color: rgba(128,128,128,0.7);")
+        steps.setWordWrap(True)
+        layout.addWidget(steps)
+
         layout.addStretch()
         return page
 
@@ -220,10 +229,6 @@ class SettingsWindow(QDialog):
         sa_detect_btn.clicked.connect(self._detect_switchaudio)
         sa_row.addWidget(sa_detect_btn)
         layout.addLayout(sa_row)
-
-        sa_desc = QLabel("（SwitchAudioSource 用于自动切换系统音频输出）")
-        sa_desc.setStyleSheet("color: rgba(128,128,128,0.6); font-size: 12px;")
-        layout.addWidget(sa_desc)
 
         # Output device
         out_title = QLabel("翻译输出")
@@ -296,9 +301,7 @@ class SettingsWindow(QDialog):
     def _save_audio(self):
         idx = self._output_device.currentIndex()
         if idx >= 0:
-            self.state_manager.config.output_device_name = (
-                self._output_device.currentText()
-            )
+            self.state_manager.config.output_device_name = self._output_device.currentText()
             self.state_manager.config.save()
 
     def _detect_blackhole(self):
@@ -348,10 +351,7 @@ class SettingsWindow(QDialog):
             try:
                 devices = sd.query_devices()
                 for idx, dev in enumerate(devices):
-                    if (
-                        dev["max_output_channels"] > 0
-                        and "BlackHole" not in dev["name"]
-                    ):
+                    if dev["max_output_channels"] > 0 and "BlackHole" not in dev["name"]:
                         self._output_device.addItem(dev["name"], idx)
             except Exception:
                 pass
@@ -359,9 +359,7 @@ class SettingsWindow(QDialog):
     def _test_connection(self):
         self._test_btn.setEnabled(False)
         self._test_result.setText("正在测试...")
-        self._test_result.setStyleSheet(
-            "font-size: 12px; color: rgba(128,128,128,0.8);"
-        )
+        self._test_result.setStyleSheet("font-size: 12px; color: rgba(128,128,128,0.8);")
 
         from gui.translator_bridge import TranslatorBridge
 

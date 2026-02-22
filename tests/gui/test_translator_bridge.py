@@ -91,9 +91,7 @@ async def test_start_translation_passes_config_to_translator(qapp):
     mock_config = MagicMock(spec=AppConfig)
     mock_translator = _make_mock_translator()
 
-    with patch(
-        "gui.translator_bridge.Translator", return_value=mock_translator
-    ) as MockTranslator:
+    with patch("gui.translator_bridge.Translator", return_value=mock_translator) as MockTranslator:
         await bridge.start_translation(mock_config)
 
     MockTranslator.assert_called_once_with(mock_config)
@@ -204,6 +202,35 @@ def test_check_switchaudio_installed_false(qapp):
 
     with patch("gui.translator_bridge.AudioDeviceManager", return_value=mock_mgr):
         result = bridge.check_switchaudio_installed()
+
+    assert result is False
+
+
+# ---------------------------------------------------------------------------
+# check_brew_installed
+# ---------------------------------------------------------------------------
+
+
+def test_check_brew_installed_true(qapp):
+    bridge = TranslatorBridge()
+
+    mock_mgr = MagicMock()
+    mock_mgr.check_brew_installed.return_value = True
+
+    with patch("gui.translator_bridge.AudioDeviceManager", return_value=mock_mgr):
+        result = bridge.check_brew_installed()
+
+    assert result is True
+
+
+def test_check_brew_installed_false(qapp):
+    bridge = TranslatorBridge()
+
+    mock_mgr = MagicMock()
+    mock_mgr.check_brew_installed.return_value = False
+
+    with patch("gui.translator_bridge.AudioDeviceManager", return_value=mock_mgr):
+        result = bridge.check_brew_installed()
 
     assert result is False
 

@@ -87,6 +87,25 @@ def main():
         logging.getLogger().setLevel(logging.DEBUG)
         sys.argv.remove("--debug")
 
+    # Parse optional --first-run / --simulate-fresh flags
+    first_run = "--first-run" in sys.argv
+    simulate_fresh = "--simulate-fresh" in sys.argv
+    for flag in ["--first-run", "--simulate-fresh"]:
+        if flag in sys.argv:
+            sys.argv.remove(flag)
+
+    if first_run:
+        from gui.state import AppConfig
+
+        cfg = AppConfig.load()
+        cfg.onboarding_completed = False
+        cfg.save()
+
+    if simulate_fresh:
+        import os as _os
+
+        _os.environ["BOOTH_SIMULATE_FRESH"] = "1"
+
     # Create Qt application first (use RTApplication for Dock icon click handling)
     app = RTApplication(sys.argv)
     app.setApplicationName("Booth")

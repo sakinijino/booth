@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from scripts.cli import select_output_device, validate_language
+from scripts.cli import check_brew_and_tools, select_output_device, validate_language
 
 
 def test_select_output_device_interactive():
@@ -75,21 +75,6 @@ def test_select_output_device_only_blackhole():
     assert result is None
 
 
-def test_check_switchaudio_warning():
-    """Test CLI warns when SwitchAudioSource is not installed"""
-    from scripts.cli import check_prerequisites
-
-    mock_dm = MagicMock()
-    mock_dm.check_switchaudio_installed.return_value = False
-    mock_dm.get_blackhole_device_id.return_value = 2
-
-    with patch("scripts.cli.AudioDeviceManager", return_value=mock_dm):
-        result = check_prerequisites()
-
-    assert result["switchaudio_installed"] is False
-    assert result["blackhole_installed"] is True
-
-
 def test_check_prerequisites_all_installed():
     """Test prerequisite check when everything is installed"""
     from scripts.cli import check_prerequisites
@@ -146,3 +131,108 @@ class TestValidateLanguage:
         # All supported codes should appear in the error
         for code in ("en", "zh", "ja", "de", "fr", "es", "pt", "id"):
             assert code in captured.err
+
+
+class TestCheckBrewAndTools:
+    """Test check_brew_and_tools() function"""
+
+    def test_brew_not_installed_exits(self):
+        mock_dm = MagicMock()
+        mock_dm.check_brew_installed.return_value = False
+        with patch("scripts.cli.AudioDeviceManager", return_value=mock_dm):
+            with pytest.raises(SystemExit):
+                check_brew_and_tools()
+
+    def test_blackhole_missing_user_says_yes_installs_success(self):
+        mock_dm = MagicMock()
+        mock_dm.check_brew_installed.return_value = True
+        mock_dm.get_blackhole_device_id.side_effect = [None, 2]
+        mock_dm.check_switchaudio_installed.return_value = True
+        with (
+            patch("scripts.cli.AudioDeviceManager", return_value=mock_dm),
+            patch("builtins.input", return_value="y"),
+            patch("subprocess.run", return_value=MagicMock(returncode=0)),
+        ):
+            result = check_brew_and_tools()
+            assert result["blackhole_installed"] is True
+
+    def test_blackhole_missing_user_declines_exits(self):
+        mock_dm = MagicMock()
+        mock_dm.check_brew_installed.return_value = True
+        mock_dm.get_blackhole_device_id.return_value = None
+        with (
+            patch("scripts.cli.AudioDeviceManager", return_value=mock_dm),
+            patch("builtins.input", return_value="n"),
+        ):
+            with pytest.raises(SystemExit):
+                check_brew_and_tools()
+
+    def test_switchaudio_missing_user_says_yes_installs(self):
+        mock_dm = MagicMock()
+        mock_dm.check_brew_installed.return_value = True
+        mock_dm.get_blackhole_device_id.return_value = 2
+        mock_dm.check_switchaudio_installed.side_effect = [False, True]
+        with (
+            patch("scripts.cli.AudioDeviceManager", return_value=mock_dm),
+            patch("builtins.input", return_value="y"),
+            patch("subprocess.run", return_value=MagicMock(returncode=0)),
+        ):
+            result = check_brew_and_tools()
+            assert result["switchaudio_installed"] is True
+
+    def test_switchaudio_missing_user_declines_exits(self):
+        mock_dm = MagicMock()
+        mock_dm.check_brew_installed.return_value = True
+        mock_dm.get_blackhole_device_id.return_value = 2
+        mock_dm.check_switchaudio_installed.return_value = False
+        with (
+            patch("scripts.cli.AudioDeviceManager", return_value=mock_dm),
+            patch("builtins.input", return_value="n"),
+        ):
+            with pytest.raises(SystemExit):
+                check_brew_and_tools()
+
+    def test_simulate_fresh_tools_already_installed_skips_brew_install(self):
+        """simulate_fresh=True with tools already installed: prompts but skips brew install."""
+        mock_dm = MagicMock()
+        mock_dm.check_brew_installed.return_value = True
+        mock_dm.get_blackhole_device_id.return_value = 2  # already installed
+        mock_dm.check_switchaudio_installed.return_value = True  # already installed
+        with (
+            patch("scripts.cli.AudioDeviceManager", return_value=mock_dm),
+            patch("builtins.input", return_value="y"),
+            patch("subprocess.run") as mock_run,
+        ):
+            result = check_brew_and_tools(simulate_fresh=True)
+            mock_run.assert_not_called()  # tools already present — no brew install
+            assert result["blackhole_installed"] is True
+            assert result["switchaudio_installed"] is True
+
+    def test_simulate_fresh_tools_missing_runs_brew_install(self):
+        """simulate_fresh=True with tools genuinely missing: actually runs brew install."""
+        mock_dm = MagicMock()
+        mock_dm.check_brew_installed.return_value = True
+        mock_dm.get_blackhole_device_id.side_effect = [None, 2]  # missing → installed
+        mock_dm.check_switchaudio_installed.side_effect = [False, True]
+        with (
+            patch("scripts.cli.AudioDeviceManager", return_value=mock_dm),
+            patch("builtins.input", return_value="y"),
+            patch("subprocess.run", return_value=MagicMock(returncode=0)) as mock_run,
+        ):
+            result = check_brew_and_tools(simulate_fresh=True)
+            assert mock_run.call_count == 2  # brew install blackhole + switchaudio
+            assert result["blackhole_installed"] is True
+            assert result["switchaudio_installed"] is True
+
+    def test_simulate_fresh_user_declines_exits(self):
+        """simulate_fresh=True but user declines → still exits."""
+        mock_dm = MagicMock()
+        mock_dm.check_brew_installed.return_value = True
+        mock_dm.get_blackhole_device_id.return_value = 2  # installed
+        mock_dm.check_switchaudio_installed.return_value = True
+        with (
+            patch("scripts.cli.AudioDeviceManager", return_value=mock_dm),
+            patch("builtins.input", return_value="n"),
+        ):
+            with pytest.raises(SystemExit):
+                check_brew_and_tools(simulate_fresh=True)
