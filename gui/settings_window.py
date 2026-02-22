@@ -3,12 +3,10 @@
 import asyncio
 import logging
 
-import sounddevice as sd
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QCheckBox,
-    QComboBox,
     QDialog,
     QFormLayout,
     QHBoxLayout,
@@ -22,7 +20,6 @@ from PySide6.QtWidgets import (
 
 from gui.state import StateManager
 from gui.styles import font
-from src.config import SUPPORTED_LANGUAGES
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +32,7 @@ class SettingsWindow(QDialog):
         self.state_manager = state_manager
 
         self.setWindowTitle("设置")
-        self.setFixedSize(520, 420)
+        self.setFixedSize(520, 380)
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowType.WindowContextHelpButtonHint)
 
         layout = QVBoxLayout(self)
@@ -45,7 +42,6 @@ class SettingsWindow(QDialog):
         tabs = QTabWidget()
         tabs.addTab(self._build_general_tab(), "通用")
         tabs.addTab(self._build_api_tab(), "API 配置")
-        tabs.addTab(self._build_audio_tab(), "音频")
         tabs.addTab(self._build_about_tab(), "关于")
         layout.addWidget(tabs)
 
@@ -55,52 +51,10 @@ class SettingsWindow(QDialog):
         layout.setContentsMargins(20, 20, 20, 20)
         layout.setSpacing(16)
 
-        # Language preferences
-        lang_label = QLabel("默认语言")
-        lang_label.setFont(font(13, QFont.Weight.DemiBold))
-        layout.addWidget(lang_label)
-
-        form = QFormLayout()
-        form.setSpacing(8)
-
-        self._source_lang = QComboBox()
-        for code, name in SUPPORTED_LANGUAGES.items():
-            self._source_lang.addItem(name, code)
-        idx = self._source_lang.findData(self.state_manager.config.source_language)
-        if idx >= 0:
-            self._source_lang.setCurrentIndex(idx)
-        self._source_lang.currentIndexChanged.connect(self._save_general)
-        form.addRow("源语言", self._source_lang)
-
-        self._target_lang = QComboBox()
-        for code, name in SUPPORTED_LANGUAGES.items():
-            self._target_lang.addItem(name, code)
-        idx = self._target_lang.findData(self.state_manager.config.target_language)
-        if idx >= 0:
-            self._target_lang.setCurrentIndex(idx)
-        self._target_lang.currentIndexChanged.connect(self._save_general)
-        form.addRow("目标语言", self._target_lang)
-
-        layout.addLayout(form)
-
         # Display preferences
         display_label = QLabel("翻译显示")
         display_label.setFont(font(13, QFont.Weight.DemiBold))
         layout.addWidget(display_label)
-
-        form2 = QFormLayout()
-        form2.setSpacing(8)
-
-        self._font_size = QComboBox()
-        for s in [12, 14, 16, 18, 20]:
-            self._font_size.addItem(f"{s}pt", s)
-        idx = self._font_size.findData(self.state_manager.config.font_size)
-        if idx >= 0:
-            self._font_size.setCurrentIndex(idx)
-        self._font_size.currentIndexChanged.connect(self._save_general)
-        form2.addRow("字体大小", self._font_size)
-
-        layout.addLayout(form2)
 
         self._show_source = QCheckBox("显示原文（在译文上方显示原文）")
         self._show_source.setChecked(self.state_manager.config.show_source_text)
@@ -112,7 +66,32 @@ class SettingsWindow(QDialog):
         self._auto_scroll.toggled.connect(self._save_general)
         layout.addWidget(self._auto_scroll)
 
+        layout.addSpacing(8)
+
+        # Audio tools
+        audio_label = QLabel("音频工具")
+        audio_label.setFont(font(13, QFont.Weight.DemiBold))
+        layout.addWidget(audio_label)
+
+        self._bh_status = QLabel("正在检测...")
+        layout.addWidget(self._bh_status)
+
+        self._sa_status = QLabel("正在检测...")
+        layout.addWidget(self._sa_status)
+
+        detect_row = QHBoxLayout()
+        detect_btn = QPushButton("🔧 重新检测")
+        detect_btn.setObjectName("secondaryButton")
+        detect_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        detect_btn.clicked.connect(self._detect_audio_tools)
+        detect_row.addWidget(detect_btn)
+        detect_row.addStretch()
+        layout.addLayout(detect_row)
+
         layout.addStretch()
+
+        self._detect_audio_tools()
+
         return page
 
     def _build_api_tab(self) -> QWidget:
@@ -190,68 +169,6 @@ class SettingsWindow(QDialog):
         layout.addStretch()
         return page
 
-    def _build_audio_tab(self) -> QWidget:
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(20, 20, 20, 20)
-        layout.setSpacing(12)
-
-        # BlackHole status
-        bh_title = QLabel("音频输入")
-        bh_title.setFont(font(13, QFont.Weight.DemiBold))
-        layout.addWidget(bh_title)
-
-        bh_row = QHBoxLayout()
-        self._bh_status = QLabel("正在检测...")
-        bh_row.addWidget(self._bh_status)
-        bh_row.addStretch()
-
-        detect_btn = QPushButton("重新检测")
-        detect_btn.setObjectName("secondaryButton")
-        detect_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        detect_btn.clicked.connect(self._detect_blackhole)
-        bh_row.addWidget(detect_btn)
-        layout.addLayout(bh_row)
-
-        # SwitchAudioSource status
-        sa_title = QLabel("自动切换")
-        sa_title.setFont(font(13, QFont.Weight.DemiBold))
-        layout.addWidget(sa_title)
-
-        sa_row = QHBoxLayout()
-        self._sa_status = QLabel("正在检测...")
-        sa_row.addWidget(self._sa_status)
-        sa_row.addStretch()
-
-        sa_detect_btn = QPushButton("重新检测")
-        sa_detect_btn.setObjectName("secondaryButton")
-        sa_detect_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        sa_detect_btn.clicked.connect(self._detect_switchaudio)
-        sa_row.addWidget(sa_detect_btn)
-        layout.addLayout(sa_row)
-
-        # Output device
-        out_title = QLabel("翻译输出")
-        out_title.setFont(font(13, QFont.Weight.DemiBold))
-        layout.addWidget(out_title)
-
-        self._output_device = QComboBox()
-        self._refresh_output_devices()
-        self._output_device.currentIndexChanged.connect(self._save_audio)
-        layout.addWidget(self._output_device)
-
-        desc = QLabel("（翻译音频播放到此设备）")
-        desc.setStyleSheet("color: rgba(128,128,128,0.6); font-size: 12px;")
-        layout.addWidget(desc)
-
-        layout.addStretch()
-
-        # Detect tools on open
-        self._detect_blackhole()
-        self._detect_switchaudio()
-
-        return page
-
     def _build_about_tab(self) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
@@ -284,9 +201,6 @@ class SettingsWindow(QDialog):
 
     def _save_general(self):
         config = self.state_manager.config
-        config.source_language = self._source_lang.currentData()
-        config.target_language = self._target_lang.currentData()
-        config.font_size = self._font_size.currentData() or 14
         config.show_source_text = self._show_source.isChecked()
         config.auto_scroll = self._auto_scroll.isChecked()
         config.save()
@@ -298,13 +212,7 @@ class SettingsWindow(QDialog):
         config.resource_id = self._api_resource_id.text().strip()
         config.save()
 
-    def _save_audio(self):
-        idx = self._output_device.currentIndex()
-        if idx >= 0:
-            self.state_manager.config.output_device_name = self._output_device.currentText()
-            self.state_manager.config.save()
-
-    def _detect_blackhole(self):
+    def _detect_audio_tools(self):
         from gui.translator_bridge import TranslatorBridge
 
         bridge = TranslatorBridge()
@@ -315,46 +223,12 @@ class SettingsWindow(QDialog):
             self._bh_status.setText("❌ BlackHole 2ch 未安装")
             self._bh_status.setStyleSheet("color: #FF3B30; font-size: 13px;")
 
-    def _detect_switchaudio(self):
-        from gui.translator_bridge import TranslatorBridge
-
-        bridge = TranslatorBridge()
         if bridge.check_switchaudio_installed():
             self._sa_status.setText("✅ SwitchAudioSource 已安装")
             self._sa_status.setStyleSheet("color: #34C759; font-size: 13px;")
         else:
             self._sa_status.setText("❌ SwitchAudioSource 未安装")
             self._sa_status.setStyleSheet("color: #FF3B30; font-size: 13px;")
-
-    def _refresh_output_devices(self):
-        self._output_device.clear()
-        try:
-            from gui.translator_bridge import TranslatorBridge
-
-            bridge = TranslatorBridge()
-            devices = bridge.list_output_devices()
-            saved = self.state_manager.config.output_device_name
-            select_idx = 0
-
-            for name in devices:
-                if "BlackHole" in name:
-                    continue
-                self._output_device.addItem(name)
-                if name == saved:
-                    select_idx = self._output_device.count() - 1
-
-            if self._output_device.count() > 0:
-                self._output_device.setCurrentIndex(select_idx)
-        except Exception as e:
-            logger.warning(f"Failed to enumerate devices: {e}")
-            # Fallback to sounddevice enumeration
-            try:
-                devices = sd.query_devices()
-                for idx, dev in enumerate(devices):
-                    if dev["max_output_channels"] > 0 and "BlackHole" not in dev["name"]:
-                        self._output_device.addItem(dev["name"], idx)
-            except Exception:
-                pass
 
     def _test_connection(self):
         self._test_btn.setEnabled(False)

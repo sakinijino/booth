@@ -16,7 +16,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from src.audio_device_manager import AudioDeviceManager
-from src.config import CONFIG_PATH, SUPPORTED_LANGUAGES, Config, ConfigError
+from src.config import CONFIG_PATH, DEFAULT_MODE, SUPPORTED_LANGUAGES, Config, ConfigError
 from src.translator import Translator, TranslatorError
 
 # Configure logging
@@ -229,7 +229,7 @@ async def run_translator(config: Config) -> int:
         logger.info("Booth - Real-time Translation Client")
         logger.info("=" * 60)
         logger.info(f"Translation: {config.source_language} -> {config.target_language}")
-        logger.info(f"Mode: {config.mode}")
+        logger.info(f"Mode: {DEFAULT_MODE}")
         if config.output_device_name:
             logger.info(f"Output: {config.output_device_name}")
         logger.info("=" * 60)

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from PySide6.QtCore import QObject, Signal
 
 from src.audio_device_manager import AudioDeviceManager
-from src.config import CONFIG_PATH, Config
+from src.config import _TRANSIENT_FIELDS, CONFIG_PATH, Config
 
 logger = logging.getLogger(__name__)
 
@@ -41,14 +41,15 @@ class AppConfig(Config):
     Persisted to ~/.booth/config.json via save() / load().
     """
 
-    font_size: int = 14
     show_source_text: bool = True
     auto_scroll: bool = True
     onboarding_completed: bool = False
 
     def save(self) -> None:
         CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-        data = {f: getattr(self, f) for f in self.__dataclass_fields__}
+        data = {
+            f: getattr(self, f) for f in self.__dataclass_fields__ if f not in _TRANSIENT_FIELDS
+        }
         with open(CONFIG_PATH, "w") as f:
             json.dump(data, f, indent=2)
         logger.info(f"Config saved to {CONFIG_PATH}")
@@ -61,7 +62,11 @@ class AppConfig(Config):
             with open(CONFIG_PATH) as f:
                 data = json.load(f)
             return cls(
-                **{k: v for k, v in data.items() if k in cls.__dataclass_fields__}
+                **{
+                    k: v
+                    for k, v in data.items()
+                    if k in cls.__dataclass_fields__ and k not in _TRANSIENT_FIELDS
+                }
             )
         except Exception as e:
             logger.warning(f"Failed to load config: {e}")
@@ -99,9 +104,7 @@ class StateManager(QObject):
     def add_translation(self, source: str, translated: str) -> None:
         import time
 
-        self._translation_history.append(
-            TranslationEntry(source, translated, time.time())
-        )
+        self._translation_history.append(TranslationEntry(source, translated, time.time()))
         self.translation_text.emit(source, translated)
 
     def clear_history(self) -> None:
@@ -126,9 +129,7 @@ class StateManager(QObject):
                         try:
                             dm = AudioDeviceManager()
                             if dm.set_system_output(original_device):
-                                logger.info(
-                                    f"Restored audio output to: {original_device}"
-                                )
+                                logger.info(f"Restored audio output to: {original_device}")
                             else:
                                 logger.warning(
                                     f"Could not restore audio output to: {original_device}"

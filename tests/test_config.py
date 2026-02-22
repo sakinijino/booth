@@ -4,7 +4,15 @@ import json
 
 import pytest
 
-from src.config import SUPPORTED_LANGUAGES, Config, ConfigError
+from src.config import (
+    DEFAULT_MODE,
+    DEFAULT_SOURCE_LANGUAGE,
+    DEFAULT_TARGET_LANGUAGE,
+    SUPPORTED_LANGUAGES,
+    WS_URL,
+    Config,
+    ConfigError,
+)
 
 
 class TestSupportedLanguages:
@@ -22,9 +30,29 @@ class TestSupportedLanguages:
     def test_each_entry_has_display_name(self):
         """Every language code should have a non-empty display name"""
         for code, name in SUPPORTED_LANGUAGES.items():
-            assert (
-                isinstance(name, str) and name.strip()
-            ), f"Language '{code}' has empty display name"
+            assert isinstance(name, str) and name.strip(), (
+                f"Language '{code}' has empty display name"
+            )
+
+
+class TestModuleConstants:
+    """Test module-level constants replacing dataclass fields"""
+
+    def test_ws_url_is_module_constant(self):
+        """WS_URL should be a module constant, not a Config field"""
+        assert WS_URL == "wss://openspeech.bytedance.com/api/v4/ast/v2/translate"
+        assert not hasattr(Config(), "ws_url"), "ws_url should not be a Config field"
+
+    def test_default_mode_is_module_constant(self):
+        """DEFAULT_MODE should be a module constant, not a Config field"""
+        assert DEFAULT_MODE == "s2s"
+        assert not hasattr(Config(), "mode"), "mode should not be a Config field"
+
+    def test_default_source_language_constant(self):
+        assert DEFAULT_SOURCE_LANGUAGE == "en"
+
+    def test_default_target_language_constant(self):
+        assert DEFAULT_TARGET_LANGUAGE == "zh"
 
 
 class TestConfig:
@@ -98,26 +126,54 @@ class TestConfig:
 
         config = Config.load(config_file)
 
-        assert config.ws_url == "wss://openspeech.bytedance.com/api/v4/ast/v2/translate"
-        assert config.source_language == "en"
-        assert config.target_language == "zh"
-        assert config.mode == "s2s"
+        assert config.source_language == DEFAULT_SOURCE_LANGUAGE
+        assert config.target_language == DEFAULT_TARGET_LANGUAGE
 
-    def test_custom_optional_values(self, tmp_path):
-        """Test overriding optional configuration values"""
+    def test_output_device_name_is_transient(self, tmp_path):
+        """output_device_name should be ignored when loading from JSON"""
         config_file = tmp_path / "config.json"
         config_data = {
             "app_key": "test_app_key",
             "access_key": "test_access_key",
             "resource_id": "test_resource_id",
-            "source_language": "zh",
-            "target_language": "en",
-            "ws_url": "wss://custom.server.com/api",
+            "output_device_name": "MacBook Pro Speakers",
         }
         config_file.write_text(json.dumps(config_data))
 
         config = Config.load(config_file)
 
-        assert config.source_language == "zh"
-        assert config.target_language == "en"
-        assert config.ws_url == "wss://custom.server.com/api"
+        assert config.output_device_name == ""
+
+    def test_config_load_ignores_persisted_languages(self, tmp_path):
+        """Old JSON with source/target language should be ignored — always use defaults"""
+        config_file = tmp_path / "config.json"
+        config_data = {
+            "app_key": "test_app_key",
+            "access_key": "test_access_key",
+            "resource_id": "test_resource_id",
+            "source_language": "ja",
+            "target_language": "de",
+        }
+        config_file.write_text(json.dumps(config_data))
+
+        config = Config.load(config_file)
+
+        assert config.source_language == DEFAULT_SOURCE_LANGUAGE
+        assert config.target_language == DEFAULT_TARGET_LANGUAGE
+
+    def test_config_load_ignores_old_ws_url_field(self, tmp_path):
+        """Old JSON with ws_url should be silently ignored"""
+        config_file = tmp_path / "config.json"
+        config_data = {
+            "app_key": "test_app_key",
+            "access_key": "test_access_key",
+            "resource_id": "test_resource_id",
+            "ws_url": "wss://custom.server.com/api",
+            "mode": "s2s",
+        }
+        config_file.write_text(json.dumps(config_data))
+
+        # Should not raise; ws_url and mode are simply ignored
+        config = Config.load(config_file)
+        assert not hasattr(config, "ws_url")
+        assert not hasattr(config, "mode")

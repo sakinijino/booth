@@ -19,10 +19,6 @@ class TestVolcanoClient:
             app_key="test_app_key",
             access_key="test_access_key",
             resource_id="test_resource_id",
-            ws_url="wss://test.server.com/api",
-            source_language="en",
-            target_language="zh",
-            mode="s2s",
         )
 
     @pytest.fixture
@@ -55,9 +51,7 @@ class TestVolcanoClient:
         mock_ws.response = MagicMock()
         mock_ws.response.headers = {"X-Tt-Logid": "test-log-id"}
 
-        with patch(
-            "websockets.connect", new=AsyncMock(return_value=mock_ws)
-        ) as mock_connect:
+        with patch("websockets.connect", new=AsyncMock(return_value=mock_ws)) as mock_connect:
             await client.connect()
 
             assert client.connection is not None
@@ -100,9 +94,7 @@ class TestVolcanoClient:
 
         client.connection = mock_ws
 
-        with patch.object(
-            client, "_receive_response", new=AsyncMock(return_value=mock_response)
-        ):
+        with patch.object(client, "_receive_response", new=AsyncMock(return_value=mock_response)):
             session_id = await client.start_session()
 
             assert session_id == "test-session-id"

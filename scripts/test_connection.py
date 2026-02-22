@@ -11,7 +11,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from src.config import CONFIG_PATH, Config, ConfigError
+from src.config import CONFIG_PATH, DEFAULT_MODE, WS_URL, Config, ConfigError
 from src.volcano_client import VolcanoClient, VolcanoClientError
 
 # Configure logging
@@ -29,11 +29,9 @@ async def test_connection():
         logger.info(f"Loading configuration from {config_path}")
         config = Config.load(config_path)
         logger.info("Configuration loaded successfully")
-        logger.info(f"  - WebSocket URL: {config.ws_url}")
+        logger.info(f"  - WebSocket URL: {WS_URL}")
         logger.info(
-            f"  - App Key: {config.app_key[:10]}..."
-            if config.app_key
-            else "  - App Key: MISSING"
+            f"  - App Key: {config.app_key[:10]}..." if config.app_key else "  - App Key: MISSING"
         )
         logger.info(
             f"  - Access Key: {config.access_key[:10]}..."
@@ -43,7 +41,7 @@ async def test_connection():
         logger.info(f"  - Resource ID: {config.resource_id}")
         logger.info(f"  - Source language: {config.source_language}")
         logger.info(f"  - Target language: {config.target_language}")
-        logger.info(f"  - Mode: {config.mode}")
+        logger.info(f"  - Mode: {DEFAULT_MODE}")
 
         # Test connection
         logger.info("\nConnecting to Volcano Engine...")

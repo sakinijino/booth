@@ -8,7 +8,7 @@ import websockets
 from websockets import Headers
 from websockets.asyncio.client import ClientConnection
 
-from src.config import Config
+from src.config import DEFAULT_MODE, WS_URL, Config
 
 # Import protobuf files in dependency order to avoid descriptor pool errors
 # IMPORTANT: These imports must be in this specific order to avoid protobuf errors
@@ -80,7 +80,7 @@ class VolcanoClient:
             headers = self._build_headers(self.conn_id)
 
             self.connection = await websockets.connect(
-                self.config.ws_url,
+                WS_URL,
                 additional_headers=headers,
                 max_size=1000000000,
                 ping_interval=None,
@@ -136,7 +136,7 @@ class VolcanoClient:
         request.target_audio.rate = 24000
 
         # Configure translation parameters
-        request.request.mode = self.config.mode
+        request.request.mode = DEFAULT_MODE
         request.request.source_language = self.config.source_language
         request.request.target_language = self.config.target_language
 

@@ -19,6 +19,17 @@ SUPPORTED_LANGUAGES: dict[str, str] = {
     "id": "Bahasa Indonesia",
 }
 
+# Module-level constants (not persisted in config.json)
+WS_URL = "wss://openspeech.bytedance.com/api/v4/ast/v2/translate"
+DEFAULT_MODE = "s2s"
+DEFAULT_SOURCE_LANGUAGE = "en"
+DEFAULT_TARGET_LANGUAGE = "zh"
+
+# Fields that are runtime-only and should never be persisted or loaded from JSON
+_TRANSIENT_FIELDS: frozenset[str] = frozenset(
+    {"source_language", "target_language", "output_device_name"}
+)
+
 
 class ConfigError(Exception):
     """Raised when there's an error loading or validating configuration"""
@@ -33,19 +44,13 @@ class Config:
     app_key: str = ""
     access_key: str = ""
     resource_id: str = "volc.service_type.10053"
-    ws_url: str = "wss://openspeech.bytedance.com/api/v4/ast/v2/translate"
-    source_language: str = "en"
-    target_language: str = "zh"
-    mode: str = "s2s"
+    source_language: str = DEFAULT_SOURCE_LANGUAGE
+    target_language: str = DEFAULT_TARGET_LANGUAGE
     output_device_name: str = ""
 
     def is_valid(self) -> bool:
         """Return True if all required API credentials are filled."""
-        return bool(
-            self.app_key.strip()
-            and self.access_key.strip()
-            and self.resource_id.strip()
-        )
+        return bool(self.app_key.strip() and self.access_key.strip() and self.resource_id.strip())
 
     @classmethod
     def load(cls, config_path: Path = CONFIG_PATH) -> "Config":
@@ -67,7 +72,13 @@ class Config:
         except json.JSONDecodeError as e:
             raise ConfigError(f"Invalid JSON in config file: {e}")
 
-        config = cls(**{k: v for k, v in data.items() if k in cls.__dataclass_fields__})
+        config = cls(
+            **{
+                k: v
+                for k, v in data.items()
+                if k in cls.__dataclass_fields__ and k not in _TRANSIENT_FIELDS
+            }
+        )
 
         for field in ("app_key", "access_key", "resource_id"):
             if not getattr(config, field).strip():

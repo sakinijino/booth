@@ -4,6 +4,7 @@ import json
 from unittest.mock import patch
 
 from gui.state import AppConfig, AppState, StateManager
+from src.config import DEFAULT_SOURCE_LANGUAGE, DEFAULT_TARGET_LANGUAGE
 
 # ---------------------------------------------------------------------------
 # AppConfig tests (no Qt required)
@@ -15,9 +16,8 @@ def test_app_config_defaults():
     assert config.app_key == ""
     assert config.access_key == ""
     assert config.resource_id == "volc.service_type.10053"
-    assert config.source_language == "en"
-    assert config.target_language == "zh"
-    assert config.mode == "s2s"
+    assert config.source_language == DEFAULT_SOURCE_LANGUAGE
+    assert config.target_language == DEFAULT_TARGET_LANGUAGE
     assert config.onboarding_completed is False
 
 
@@ -59,7 +59,6 @@ def test_app_config_save_load(tmp_path, monkeypatch):
         resource_id="volc.r",
         source_language="zh",
         target_language="en",
-        mode="s2s",
         onboarding_completed=True,
     )
     config.save()
@@ -68,9 +67,79 @@ def test_app_config_save_load(tmp_path, monkeypatch):
     assert loaded.app_key == "saved_key"
     assert loaded.access_key == "saved_access"
     assert loaded.resource_id == "volc.r"
-    assert loaded.source_language == "zh"
-    assert loaded.target_language == "en"
+    # Languages are transient — always reset to defaults on load
+    assert loaded.source_language == DEFAULT_SOURCE_LANGUAGE
+    assert loaded.target_language == DEFAULT_TARGET_LANGUAGE
     assert loaded.onboarding_completed is True
+
+
+def test_app_config_save_does_not_persist_languages(tmp_path, monkeypatch):
+    """source_language, target_language, output_device_name should be absent from saved JSON"""
+    config_file = tmp_path / "config.json"
+    monkeypatch.setattr("gui.state.CONFIG_PATH", config_file)
+
+    config = AppConfig(
+        app_key="k",
+        access_key="a",
+        resource_id="r",
+        source_language="ja",
+        target_language="de",
+        output_device_name="MacBook Pro Speakers",
+    )
+    config.save()
+
+    data = json.loads(config_file.read_text())
+    assert "source_language" not in data
+    assert "target_language" not in data
+    assert "output_device_name" not in data
+    assert "font_size" not in data
+
+
+def test_app_config_has_no_font_size_field():
+    assert not hasattr(AppConfig(), "font_size")
+
+
+def test_app_config_load_resets_language_to_default(tmp_path, monkeypatch):
+    """Even if old JSON has language fields, loaded config must use defaults"""
+    config_file = tmp_path / "config.json"
+    monkeypatch.setattr("gui.state.CONFIG_PATH", config_file)
+
+    # Manually write a JSON that contains language fields (legacy data)
+    config_file.write_text(
+        json.dumps(
+            {
+                "app_key": "k",
+                "access_key": "a",
+                "resource_id": "r",
+                "source_language": "ja",
+                "target_language": "de",
+            }
+        )
+    )
+
+    loaded = AppConfig.load()
+    assert loaded.source_language == DEFAULT_SOURCE_LANGUAGE
+    assert loaded.target_language == DEFAULT_TARGET_LANGUAGE
+
+
+def test_app_config_load_resets_output_device_to_default(tmp_path, monkeypatch):
+    """Old JSON with output_device_name should be ignored — always reset to empty string"""
+    config_file = tmp_path / "config.json"
+    monkeypatch.setattr("gui.state.CONFIG_PATH", config_file)
+
+    config_file.write_text(
+        json.dumps(
+            {
+                "app_key": "k",
+                "access_key": "a",
+                "resource_id": "r",
+                "output_device_name": "MacBook Pro Speakers",
+            }
+        )
+    )
+
+    loaded = AppConfig.load()
+    assert loaded.output_device_name == ""
 
 
 def test_app_config_load_missing_file(tmp_path, monkeypatch):

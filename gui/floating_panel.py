@@ -5,7 +5,6 @@ import logging
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtGui import QAction, QTextCursor
 from PySide6.QtWidgets import (
-    QComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -32,7 +31,6 @@ class FloatingPanel(QMainWindow):
         self._is_pinned = False
         self._auto_scroll = True
         self._word_count = 0
-        self._font_size = state_manager.config.font_size
 
         self.setWindowTitle("Booth")
         self.setMinimumSize(300, 200)
@@ -63,22 +61,6 @@ class FloatingPanel(QMainWindow):
         self._pin_action.toggled.connect(self._toggle_pin)
         toolbar.addAction(self._pin_action)
 
-        toolbar.addSeparator()
-
-        # Font size selector
-        font_label = QAction("Aa", self)
-        font_label.setEnabled(False)
-        toolbar.addAction(font_label)
-
-        self._font_combo = QComboBox()
-        for size in [12, 14, 16, 18, 20]:
-            self._font_combo.addItem(f"{size}pt", size)
-        idx = self._font_combo.findData(self._font_size)
-        if idx >= 0:
-            self._font_combo.setCurrentIndex(idx)
-        self._font_combo.currentIndexChanged.connect(self._on_font_changed)
-        toolbar.addWidget(self._font_combo)
-
         self.addToolBar(toolbar)
 
     def _setup_ui(self):
@@ -91,7 +73,7 @@ class FloatingPanel(QMainWindow):
         # Translation text area
         self._text_area = QTextEdit()
         self._text_area.setReadOnly(True)
-        self._text_area.setFont(font(self._font_size))
+        self._text_area.setFont(font(14))
         self._text_area.setStyleSheet("QTextEdit { border: none; padding: 12px; }")
         self._text_area.verticalScrollBar().valueChanged.connect(self._on_scroll)
         layout.addWidget(self._text_area)
@@ -121,9 +103,7 @@ class FloatingPanel(QMainWindow):
         status_layout.addStretch()
 
         self._elapsed_label = QLabel("00:00")
-        self._elapsed_label.setStyleSheet(
-            "color: rgba(128,128,128,0.8); font-size: 12px;"
-        )
+        self._elapsed_label.setStyleSheet("color: rgba(128,128,128,0.8); font-size: 12px;")
         status_layout.addWidget(self._elapsed_label)
 
         self._word_label = QLabel("共 0 字")
@@ -139,17 +119,8 @@ class FloatingPanel(QMainWindow):
         if checked:
             self.setWindowFlags(self.windowFlags() | Qt.WindowType.WindowStaysOnTopHint)
         else:
-            self.setWindowFlags(
-                self.windowFlags() & ~Qt.WindowType.WindowStaysOnTopHint
-            )
+            self.setWindowFlags(self.windowFlags() & ~Qt.WindowType.WindowStaysOnTopHint)
         self.show()  # Need to re-show after changing window flags
-
-    def _on_font_changed(self, index: int):
-        size = self._font_combo.currentData()
-        if size:
-            self._font_size = size
-            self._text_area.setFont(font(size))
-            self.state_manager.config.font_size = size
 
     def _on_scroll(self, value: int):
         sb = self._text_area.verticalScrollBar()
@@ -181,12 +152,8 @@ class FloatingPanel(QMainWindow):
             )
 
         if source and config.show_source_text:
-            cursor.insertHtml(
-                f"<p style='color: gray; font-size: {self._font_size - 2}px;'>{source}</p>"
-            )
-        cursor.insertHtml(
-            f"<p style='font-size: {self._font_size}px; font-weight: 500;'>{translated}</p>"
-        )
+            cursor.insertHtml(f"<p style='color: gray; font-size: 12px;'>{source}</p>")
+        cursor.insertHtml(f"<p style='font-size: 14px; font-weight: 500;'>{translated}</p>")
         self._text_area.setTextCursor(cursor)
 
         self._word_count += len(translated)

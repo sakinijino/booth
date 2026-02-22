@@ -313,17 +313,13 @@ class PopoverWindow(QWidget):
             bridge = TranslatorBridge()
             devices = bridge.list_output_devices()
             current = bridge.get_current_system_output()
-            saved = self.state_manager.config.output_device_name
 
             select_idx = 0
             for i, name in enumerate(devices):
                 if "BlackHole" in name:
                     continue
                 self._output_device.addItem(name)
-                # Prefer saved config, then current system output
-                if saved and name == saved:
-                    select_idx = self._output_device.count() - 1
-                elif not saved and name == current:
+                if name == current:
                     select_idx = self._output_device.count() - 1
 
             if self._output_device.count() > 0:
@@ -379,13 +375,9 @@ class PopoverWindow(QWidget):
             )
 
         if source and config.show_source_text:
-            cursor.insertHtml(
-                f"<p style='color: gray; font-size: {config.font_size - 2}px;'>{source}</p>"
-            )
+            cursor.insertHtml(f"<p style='color: gray; font-size: 12px;'>{source}</p>")
 
-        cursor.insertHtml(
-            f"<p style='font-size: {config.font_size}px; font-weight: 500;'>{translated}</p>"
-        )
+        cursor.insertHtml(f"<p style='font-size: 14px; font-weight: 500;'>{translated}</p>")
         self._translation_area.setTextCursor(cursor)
 
         if config.auto_scroll:
