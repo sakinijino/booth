@@ -54,7 +54,13 @@
   - playback ring 4s→30s：TTS 整句突发到达远快于实时播放，4s 会丢尾
   - 待用户协助的长测：≥30 分钟稳定（会持续静音系统+播译文，需选无干扰时段）、
     断 Wi-Fi 重连实测
-- [ ] **阶段 5-8** Tauri 壳 / NSPanel / 增强 / 打包（计划见 docs/PLAN.md）
+- [~] **阶段 5** Tauri 壳（垂直切片已通 2026-07-28，待做主窗口三区/设置页/onboarding）
+  - src-tauri 六命令 + 事件桥（SessionEvent serde 直发 `booth://session-event`）+ tray 菜单
+  - ui/ Svelte 5 主窗口：状态条 + 启停 + 双语字幕流（partial 灰显打字机，Final 固化）
+  - `./ui/node_modules/.bin/tauri dev` 从仓库根启动；beforeDevCommand 的 cwd 是 ui/
+  - 待做：设置页（凭据/语言/音量）、onboarding 两步、历史导出、tray 状态化图标、
+    Linux replay 驱动 UI 开发（testdata/replay/*.jsonl）
+- [ ] **阶段 6-8** NSPanel 浮动字幕 / 增强 P0-P1 / 打包（计划见 docs/PLAN.md）
 
 ## Mac 端下一步（阶段 2 收尾 + 阶段 3）
 
