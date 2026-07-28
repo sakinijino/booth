@@ -2,9 +2,13 @@
 //!
 //! On non-macOS targets this crate compiles to a stub whose `start()` returns
 //! [`CaptureError::Unsupported`], so the full workspace builds and tests on
-//! Linux. The real implementation (CATapDescription →
-//! AudioHardwareCreateProcessTap → aggregate device → IOProc) arrives in
-//! stage 3.
+//! Linux. The real implementation lives in `macos.rs`:
+//! CATapDescription → AudioHardwareCreateProcessTap → aggregate device →
+//! IOProc → resample/chunk (`convert.rs`).
+
+mod convert;
+#[cfg(target_os = "macos")]
+mod macos;
 
 use bytes::Bytes;
 use tokio::sync::mpsc;
@@ -49,28 +53,59 @@ pub enum CaptureError {
     Device(String),
 }
 
-/// Live capture session. Dropping it must tear down the tap, the aggregate
+/// Live capture session. Dropping it tears down the tap, the aggregate
 /// device, and the IOProc.
 pub struct CaptureHandle {
+    #[cfg(target_os = "macos")]
+    inner: macos::Inner,
+    #[cfg(not(target_os = "macos"))]
     _private: (),
 }
 
 impl CaptureHandle {
     /// Switch mute behavior while running.
-    pub fn set_mute(&self, _mute: MuteBehavior) -> Result<(), CaptureError> {
-        Err(CaptureError::Unsupported)
+    pub fn set_mute(&self, mute: MuteBehavior) -> Result<(), CaptureError> {
+        #[cfg(target_os = "macos")]
+        {
+            self.inner.set_mute(mute)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = mute;
+            Err(CaptureError::Unsupported)
+        }
     }
 }
 
 /// Whether this platform can capture system audio (macOS >= 14.2).
 pub fn is_supported() -> bool {
-    false
+    #[cfg(target_os = "macos")]
+    {
+        macos::is_supported()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
 }
 
 /// Start capturing. Delivers `chunk_ms`-sized buffers of mono s16le PCM at
 /// `target_sample_rate` (downmix + resample happen inside).
+///
+/// Note: if the system-audio-recording permission is missing, macOS does not
+/// fail — it silently delivers silence. Callers that can should check for an
+/// all-zero first second and warn (TCC attribution caveats in REWRITE.md).
 pub fn start(
-    _config: CaptureConfig,
+    config: CaptureConfig,
 ) -> Result<(CaptureHandle, mpsc::Receiver<Bytes>), CaptureError> {
-    Err(CaptureError::Unsupported)
+    #[cfg(target_os = "macos")]
+    {
+        let (inner, rx) = macos::start(&config)?;
+        Ok((CaptureHandle { inner }, rx))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = config;
+        Err(CaptureError::Unsupported)
+    }
 }

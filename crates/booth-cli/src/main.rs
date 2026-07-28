@@ -1,3 +1,4 @@
+mod capture;
 mod translate;
 mod wav;
 
@@ -52,6 +53,18 @@ enum Command {
         /// Test hook: drop the connection N seconds in, to exercise reconnect
         #[arg(long)]
         simulate_disconnect: Option<u64>,
+    },
+    /// Capture system audio via Core Audio tap to a 16 kHz mono WAV (macOS)
+    Capture {
+        /// How long to capture
+        #[arg(long, default_value_t = 5)]
+        seconds: u64,
+        /// Output WAV path
+        #[arg(long, short, default_value = "capture.wav")]
+        out: PathBuf,
+        /// Keep system audio audible while capturing (default mutes it)
+        #[arg(long)]
+        unmuted: bool,
     },
 }
 
@@ -125,6 +138,13 @@ async fn main() -> Result<()> {
                 },
             )
             .await?;
+        }
+        Command::Capture {
+            seconds,
+            out,
+            unmuted,
+        } => {
+            capture::run(seconds, out, unmuted).await?;
         }
     }
     Ok(())

@@ -38,8 +38,13 @@
     打包 .app 需要 `NSAudioCaptureUsageDescription`；纯 CLI 可用
     `-sectcreate __TEXT __info_plist` 嵌入（build.rs 用 `rustc-link-arg-bins`）
   - IOProc 实测：mono tap 下 input 为 1 个 buffer、1 声道、512 帧/回调（~10.7ms@48k）
-- [ ] **阶段 3** booth-capture 正式实现：spike 代码产品化（48k→16k 重采样、100ms 分块、
-  mpsc 交付、CaptureHandle 生命周期、错误分级），接口已在 lib.rs stub 定义
+- [x] **阶段 3** booth-capture 正式实现（Mac ✅ 2026-07-28）
+  - `convert.rs`：线性重采样 + 100ms 分块（纯 DSP，Linux 可测，4 个单元测试）
+  - `macos.rs`：专属线程持有全部 CoreAudio 对象（与 playback.rs 同模式），
+    IOProc → rtrb 无锁环 → 20ms 一拍转换 → tokio mpsc（1s 背压上限）；
+    运行中可切 mute（tap.set_desc）；Drop 即拆链路
+  - `booth capture` CLI 子命令：采 N 秒落 16k WAV + RMS 报告，兼作 TCC 排查工具
+  - 实测：afplay 信号源，MutedWhenTapped 模式采 4.9s rms≈0.18 真实语音
 - [ ] **阶段 4** CLI `booth live` 实时同传（须 Mac）
 - [ ] **阶段 5-8** Tauri 壳 / NSPanel / 增强 / 打包
 

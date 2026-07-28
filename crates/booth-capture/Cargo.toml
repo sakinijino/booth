@@ -10,5 +10,7 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# Core Audio Process Tap bindings land in stage 3 (cidre spike, Swift bridge
-# fallback). Kept empty until then so the whole workspace builds on Linux.
+# cidre 需要默认 features（单开 core_audio/at 组合编译不过，见 REWRITE.md 阶段 3-spike）
+cidre = "0.16"
+rtrb = "0.3"
+tracing = { workspace = true }
