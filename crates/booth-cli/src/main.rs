@@ -1,5 +1,7 @@
 mod capture;
+mod live;
 mod translate;
+mod ui;
 mod wav;
 
 use std::path::PathBuf;
@@ -53,6 +55,24 @@ enum Command {
         /// Test hook: drop the connection N seconds in, to exercise reconnect
         #[arg(long)]
         simulate_disconnect: Option<u64>,
+    },
+    /// Live translation: system audio → translator → spoken output (macOS)
+    Live {
+        /// Keep original system audio audible (default mutes it while live)
+        #[arg(long)]
+        unmuted: bool,
+        /// Playback volume percent (0-150)
+        #[arg(long, default_value_t = 100)]
+        volume: u16,
+        /// Source language override (e.g. en)
+        #[arg(long = "from")]
+        from_lang: Option<String>,
+        /// Target language override (e.g. zh)
+        #[arg(long = "to")]
+        to_lang: Option<String>,
+        /// Mode override: s2s or s2t
+        #[arg(long)]
+        mode: Option<String>,
     },
     /// Capture system audio via Core Audio tap to a 16 kHz mono WAV (macOS)
     Capture {
@@ -121,11 +141,7 @@ async fn main() -> Result<()> {
                 config.target_language = l;
             }
             if let Some(m) = mode {
-                config.mode = match m.as_str() {
-                    "s2s" => booth_core::Mode::S2s,
-                    "s2t" => booth_core::Mode::S2t,
-                    other => anyhow::bail!("invalid mode {other:?}, expected s2s or s2t"),
-                };
+                config.mode = parse_mode(&m)?;
             }
             translate::run(
                 &config,
@@ -139,6 +155,25 @@ async fn main() -> Result<()> {
             )
             .await?;
         }
+        Command::Live {
+            unmuted,
+            volume,
+            from_lang,
+            to_lang,
+            mode,
+        } => {
+            let mut config = Config::load_validated(&config_path)?;
+            if let Some(l) = from_lang {
+                config.source_language = l;
+            }
+            if let Some(l) = to_lang {
+                config.target_language = l;
+            }
+            if let Some(m) = mode {
+                config.mode = parse_mode(&m)?;
+            }
+            live::run(&config, live::LiveArgs { unmuted, volume }).await?;
+        }
         Command::Capture {
             seconds,
             out,
@@ -148,4 +183,12 @@ async fn main() -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn parse_mode(m: &str) -> Result<booth_core::Mode> {
+    match m {
+        "s2s" => Ok(booth_core::Mode::S2s),
+        "s2t" => Ok(booth_core::Mode::S2t),
+        other => anyhow::bail!("invalid mode {other:?}, expected s2s or s2t"),
+    }
 }

@@ -52,6 +52,9 @@ pub trait PcmSink: Send {
     fn push(&mut self, pcm: &[i16]);
     /// Current sentence is complete.
     fn sentence_end(&mut self) {}
+    /// Pipeline finished cleanly; block until buffered audio is delivered.
+    /// (Fatal paths skip this so shutdown stays immediate.)
+    fn finish(&mut self) {}
 }
 
 /// A sink for s2t mode / tests: discards audio.
@@ -159,6 +162,7 @@ async fn run(
 
         match session {
             SessionOutcome::Finished => {
+                sink.finish();
                 emit(SessionEvent::Finished);
                 return Ok(());
             }

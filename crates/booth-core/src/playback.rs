@@ -18,6 +18,11 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use crate::decode::TTS_SAMPLE_RATE;
 use crate::pipeline::PcmSink;
 
+/// Seconds of audio the playback ring can hold. TTS sentences arrive in a
+/// burst well ahead of real-time playback and push() drops on overflow, so
+/// this must cover the worst-case backlog, not just a smoothing margin.
+const RING_SECS: usize = 30;
+
 #[derive(Debug, thiserror::Error)]
 pub enum PlaybackError {
     #[error("no output device available")]
@@ -28,6 +33,7 @@ pub enum PlaybackError {
 
 pub struct Player {
     producer: rtrb::Producer<f32>,
+    ring_capacity: usize,
     volume_bits: Arc<AtomicU32>,
     device_rate: u32,
     /// Interpolation carry between pushes.
@@ -74,6 +80,7 @@ impl Player {
         let volume_bits = Arc::new(AtomicU32::new(volume.clamp(0.0, 1.5).to_bits()));
         Ok(Self {
             producer,
+            ring_capacity: device_rate as usize * RING_SECS,
             volume_bits,
             device_rate,
             resample_pos: 0.0,
@@ -136,9 +143,7 @@ fn build_stream() -> Result<(cpal::Stream, rtrb::Producer<f32>, u32), PlaybackEr
     let device_rate = config.sample_rate().0;
     let channels = config.channels() as usize;
 
-    // 4 s of buffered audio max; the pipeline produces faster than
-    // real-time, the ring buffer absorbs it.
-    let (producer, mut consumer) = rtrb::RingBuffer::<f32>::new(device_rate as usize * 4);
+    let (producer, mut consumer) = rtrb::RingBuffer::<f32>::new(device_rate as usize * RING_SECS);
 
     let stream = device
         .build_output_stream(
@@ -164,6 +169,17 @@ fn build_stream() -> Result<(cpal::Stream, rtrb::Producer<f32>, u32), PlaybackEr
 impl PcmSink for Player {
     fn push(&mut self, pcm: &[i16]) {
         self.push_24k(pcm);
+    }
+
+    fn finish(&mut self) {
+        // Block until the audio callback has drained the queued tail (the
+        // last translated sentence), capped in case the stream is stalled.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        while self.producer.slots() < self.ring_capacity
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
     }
 }
 

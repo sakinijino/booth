@@ -31,6 +31,9 @@ pub struct CaptureConfig {
     pub target_sample_rate: u32,
     /// Chunk duration per delivered buffer (pipeline wants 100 ms).
     pub chunk_ms: u32,
+    /// Exclude this process from the tap. Required for live translation:
+    /// otherwise our own TTS playback is captured again (feedback loop).
+    pub exclude_own_process: bool,
 }
 
 impl Default for CaptureConfig {
@@ -39,6 +42,7 @@ impl Default for CaptureConfig {
             mute: MuteBehavior::default(),
             target_sample_rate: 16_000,
             chunk_ms: 100,
+            exclude_own_process: true,
         }
     }
 }

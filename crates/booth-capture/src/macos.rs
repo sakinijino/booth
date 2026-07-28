@@ -120,7 +120,23 @@ struct Session {
 }
 
 fn open_session(config: &CaptureConfig) -> Result<Session, CaptureError> {
-    let mut desc = ca::TapDesc::with_mono_global_tap_excluding_processes(&ns::Array::new());
+    // 排除自己，避免译文播放被再次采集形成反馈循环。HAL 只认已注册过
+    // 音频活动的进程；查不到就带警告继续（调用方应先建播放流再开采集）。
+    let excluded = if config.exclude_own_process {
+        match ca::Process::with_pid(std::process::id() as i32) {
+            Ok(p) => {
+                let num = ns::Number::with_u32(p.0.0);
+                ns::Array::from_slice(&[num.as_ref()])
+            }
+            Err(e) => {
+                tracing::warn!("cannot resolve own audio process object ({e:?}); tap will include our own playback");
+                ns::Array::new()
+            }
+        }
+    } else {
+        ns::Array::new()
+    };
+    let mut desc = ca::TapDesc::with_mono_global_tap_excluding_processes(&excluded);
     desc.set_mute_behavior(tap_mute(config.mute));
     let tap = desc
         .create_process_tap()

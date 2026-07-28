@@ -92,38 +92,11 @@ pub async fn run(config: &Config, args: TranslateArgs) -> Result<()> {
         if let Some(f) = events_file.as_mut() {
             write_event_jsonl(f, started.elapsed().as_millis() as u64, &event)?;
         }
-        match &event {
-            SessionEvent::Connecting => {}
-            SessionEvent::Connected { logid } => {
-                println!("已连接 (logid={})", logid.as_deref().unwrap_or("-"));
-            }
-            SessionEvent::SessionStarted { session_id } => {
-                println!("会话开始 ({session_id})");
-            }
-            SessionEvent::SourcePartial { text } => print_inline("…", text),
-            SessionEvent::SourceFinal { text, .. } => println!("\r\x1b[K[原文] {text}"),
-            SessionEvent::TranslationPartial { text } => print_inline("→", text),
-            SessionEvent::TranslationFinal { text, .. } => println!("\r\x1b[K[译文] {text}"),
-            SessionEvent::TtsSentenceStart | SessionEvent::TtsSentenceEnd => {}
-            SessionEvent::Reconnecting {
-                attempt,
-                reason,
-                delay_ms,
-            } => {
-                println!("\r\x1b[K⟳ 连接中断，{delay_ms}ms 后第 {attempt} 次重连 ({reason})");
-            }
-            SessionEvent::Fatal { message, logid } => {
-                println!(
-                    "\r\x1b[K✗ 致命错误: {message} (logid={})",
-                    logid.as_deref().unwrap_or("-")
-                );
-            }
-            SessionEvent::Finished => {
-                println!("\r\x1b[K会话结束");
-                break;
-            }
-        }
-        if matches!(event, SessionEvent::Fatal { .. }) {
+        crate::ui::print_event(&event);
+        if matches!(
+            event,
+            SessionEvent::Finished | SessionEvent::Fatal { .. }
+        ) {
             break;
         }
     }
@@ -140,12 +113,6 @@ fn open_for_write(path: &Path) -> Result<std::fs::File> {
         std::fs::create_dir_all(parent)?;
     }
     std::fs::File::create(path).with_context(|| format!("cannot create {}", path.display()))
-}
-
-fn print_inline(prefix: &str, text: &str) {
-    let tail: String = text.chars().rev().take(40).collect::<Vec<_>>().into_iter().rev().collect();
-    print!("\r\x1b[K{prefix} {tail}");
-    let _ = std::io::stdout().flush();
 }
 
 fn write_event_jsonl(f: &mut std::fs::File, elapsed_ms: u64, event: &SessionEvent) -> Result<()> {

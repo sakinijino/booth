@@ -1,6 +1,6 @@
 # Tauri + Rust 重构状态
 
-完整计划见 `~/.claude/plans/https-github-com-sakinijino-booth-1-elegant-willow.md`（Linux 机）。
+完整计划见 [docs/PLAN.md](docs/PLAN.md)（2026-07-28 已从 Linux 机计划文件整理入库）。
 本文件跟踪双机进度：Linux 写码 + 协议端到端验证，Mac 真机验证音频/UI。
 
 ## 进度（2026-07-28）
@@ -45,8 +45,16 @@
     运行中可切 mute（tap.set_desc）；Drop 即拆链路
   - `booth capture` CLI 子命令：采 N 秒落 16k WAV + RMS 报告，兼作 TCC 排查工具
   - 实测：afplay 信号源，MutedWhenTapped 模式采 4.9s rms≈0.18 真实语音
-- [ ] **阶段 4** CLI `booth live` 实时同传（须 Mac）
-- [ ] **阶段 5-8** Tauri 壳 / NSPanel / 增强 / 打包
+- [x] **阶段 4** CLI `booth live` 实时同传（Mac ✅ 2026-07-28 核心验收）
+  - tap → pipeline → cpal Player 全链路：afplay 英文源 10/10 句实时翻译
+  - **无回音循环验证通过**：tap 按进程对象排除自身（`exclude_own_process`，
+    注意必须先建播放流再开采集，进程才在 HAL 注册得到）；TTS 播放未被再采集
+  - Ctrl-C 优雅收尾：停采集 → 通道 EOF → FinishSession 冲刷尾句 →
+    `PcmSink::finish()` 等播放 ring 排空（fatal 路径跳过保持立即退出）
+  - playback ring 4s→30s：TTS 整句突发到达远快于实时播放，4s 会丢尾
+  - 待用户协助的长测：≥30 分钟稳定（会持续静音系统+播译文，需选无干扰时段）、
+    断 Wi-Fi 重连实测
+- [ ] **阶段 5-8** Tauri 壳 / NSPanel / 增强 / 打包（计划见 docs/PLAN.md）
 
 ## Mac 端下一步（阶段 2 收尾 + 阶段 3）
 
