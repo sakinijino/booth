@@ -31,7 +31,8 @@ const RECOVERABLE_STATUS: &[i32] = &[
     55000001, // SERVER_PROCESSING_ERROR ("simul err"; observed transient mid-session)
 ];
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(tag = "name")]
 pub enum SessionEvent {
     Connecting,
     Connected { logid: Option<String> },

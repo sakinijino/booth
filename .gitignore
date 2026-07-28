@@ -21,9 +21,10 @@ output/
 .DS_Store
 *.app
 
-# Node (不属于本项目)
+# Node（ui/ 前端用 pnpm，lockfile 只认 pnpm-lock.yaml）
 package-lock.json
 node_modules/
+ui/dist/
 
 # Rust
 /target/

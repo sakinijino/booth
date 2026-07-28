@@ -5,6 +5,7 @@ members = [
     "crates/booth-core",
     "crates/booth-capture",
     "crates/booth-cli",
+    "src-tauri",
 ]
 
 [workspace.package]
