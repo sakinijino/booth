@@ -11,7 +11,7 @@
 #![cfg(target_os = "macos")]
 
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::Arc;
+use std::sync::{mpsc, Arc};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
@@ -27,59 +27,59 @@ pub enum PlaybackError {
 }
 
 pub struct Player {
-    _stream: cpal::Stream,
     producer: rtrb::Producer<f32>,
     volume_bits: Arc<AtomicU32>,
     device_rate: u32,
     /// Interpolation carry between pushes.
     resample_pos: f64,
     last_sample: f32,
+    /// Dropping this wakes the stream thread so it releases the cpal stream.
+    shutdown_tx: Option<mpsc::Sender<()>>,
+    stream_thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Player {
     /// Open the default output device. `volume` in [0.0, 1.5].
+    ///
+    /// `cpal::Stream` is !Send on macOS, but `PcmSink` requires Send, so the
+    /// stream lives on a dedicated thread for its whole lifetime; the audio
+    /// callback runs on CoreAudio's own thread regardless.
     pub fn new(volume: f32) -> Result<Self, PlaybackError> {
-        let host = cpal::default_host();
-        let device = host
-            .default_output_device()
-            .ok_or(PlaybackError::NoDevice)?;
-        let config = device
-            .default_output_config()
-            .map_err(|e| PlaybackError::Stream(e.to_string()))?;
-        let device_rate = config.sample_rate().0;
-        let channels = config.channels() as usize;
+        let (init_tx, init_rx) = mpsc::channel();
+        let (shutdown_tx, shutdown_rx) = mpsc::channel::<()>();
 
-        // 4 s of buffered audio max; the pipeline produces faster than
-        // real-time, the ring buffer absorbs it.
-        let (producer, mut consumer) = rtrb::RingBuffer::<f32>::new(device_rate as usize * 4);
-
-        let stream = device
-            .build_output_stream(
-                &config.into(),
-                move |out: &mut [f32], _| {
-                    for frame in out.chunks_mut(channels) {
-                        let s = consumer.pop().unwrap_or(0.0);
-                        for c in frame {
-                            *c = s;
-                        }
+        let stream_thread = std::thread::Builder::new()
+            .name("booth-playback".into())
+            .spawn(move || {
+                let stream = match build_stream() {
+                    Ok((stream, producer, device_rate)) => {
+                        let _ = init_tx.send(Ok((producer, device_rate)));
+                        stream
                     }
-                },
-                |e| tracing::warn!("playback stream error: {e}"),
-                None,
-            )
+                    Err(e) => {
+                        let _ = init_tx.send(Err(e));
+                        return;
+                    }
+                };
+                // Blocks until Player drops its sender.
+                let _ = shutdown_rx.recv();
+                drop(stream);
+            })
             .map_err(|e| PlaybackError::Stream(e.to_string()))?;
-        stream
-            .play()
-            .map_err(|e| PlaybackError::Stream(e.to_string()))?;
+
+        let (producer, device_rate) = init_rx
+            .recv()
+            .map_err(|_| PlaybackError::Stream("playback thread died during init".into()))??;
 
         let volume_bits = Arc::new(AtomicU32::new(volume.clamp(0.0, 1.5).to_bits()));
         Ok(Self {
-            _stream: stream,
             producer,
             volume_bits,
             device_rate,
             resample_pos: 0.0,
             last_sample: 0.0,
+            shutdown_tx: Some(shutdown_tx),
+            stream_thread: Some(stream_thread),
         })
     }
 
@@ -111,6 +111,54 @@ impl Player {
             self.last_sample = last as f32 / 32768.0;
         }
     }
+}
+
+impl Drop for Player {
+    fn drop(&mut self) {
+        // Wake the stream thread first, then join; joining before the sender
+        // is gone would deadlock on its recv().
+        self.shutdown_tx.take();
+        if let Some(t) = self.stream_thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+/// Runs on the dedicated playback thread: the returned stream must stay there.
+fn build_stream() -> Result<(cpal::Stream, rtrb::Producer<f32>, u32), PlaybackError> {
+    let host = cpal::default_host();
+    let device = host
+        .default_output_device()
+        .ok_or(PlaybackError::NoDevice)?;
+    let config = device
+        .default_output_config()
+        .map_err(|e| PlaybackError::Stream(e.to_string()))?;
+    let device_rate = config.sample_rate().0;
+    let channels = config.channels() as usize;
+
+    // 4 s of buffered audio max; the pipeline produces faster than
+    // real-time, the ring buffer absorbs it.
+    let (producer, mut consumer) = rtrb::RingBuffer::<f32>::new(device_rate as usize * 4);
+
+    let stream = device
+        .build_output_stream(
+            &config.into(),
+            move |out: &mut [f32], _| {
+                for frame in out.chunks_mut(channels) {
+                    let s = consumer.pop().unwrap_or(0.0);
+                    for c in frame {
+                        *c = s;
+                    }
+                }
+            },
+            |e| tracing::warn!("playback stream error: {e}"),
+            None,
+        )
+        .map_err(|e| PlaybackError::Stream(e.to_string()))?;
+    stream
+        .play()
+        .map_err(|e| PlaybackError::Stream(e.to_string()))?;
+    Ok((stream, producer, device_rate))
 }
 
 impl PcmSink for Player {

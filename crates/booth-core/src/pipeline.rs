@@ -25,9 +25,10 @@ use crate::session::ServerEvent;
 
 /// Volcano status codes that indicate a transient server condition.
 const RECOVERABLE_STATUS: &[i32] = &[
-    11301, // LIMIT_QPS
-    11303, // SERVER_BUSY
-    11305, // SERVICE_UNAVAILABLE (gateway)
+    11301,    // LIMIT_QPS
+    11303,    // SERVER_BUSY
+    11305,    // SERVICE_UNAVAILABLE (gateway)
+    55000001, // SERVER_PROCESSING_ERROR ("simul err"; observed transient mid-session)
 ];
 
 #[derive(Debug, Clone, PartialEq)]
