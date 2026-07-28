@@ -1,0 +1,131 @@
+mod translate;
+mod wav;
+
+use std::path::PathBuf;
+
+use anyhow::Result;
+use booth_core::Config;
+use clap::{Parser, Subcommand};
+
+#[derive(Parser)]
+#[command(name = "booth", version, about = "Booth realtime translation CLI")]
+struct Cli {
+    /// Path to config file (default: ~/.booth/config.json)
+    #[arg(long, global = true)]
+    config: Option<PathBuf>,
+
+    /// Verbose (debug) logging
+    #[arg(long, global = true)]
+    debug: bool,
+
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Show the effective configuration (credentials masked)
+    Config,
+    /// Stream a WAV file through the translator at real-time pace
+    Translate {
+        /// Input WAV file (any rate/channels; converted to 16 kHz mono)
+        #[arg(long, short)]
+        input: PathBuf,
+        /// Source language override (e.g. en)
+        #[arg(long = "from")]
+        from_lang: Option<String>,
+        /// Target language override (e.g. zh)
+        #[arg(long = "to")]
+        to_lang: Option<String>,
+        /// Mode override: s2s or s2t
+        #[arg(long)]
+        mode: Option<String>,
+        /// Write every pipeline event as JSON lines to this file
+        #[arg(long)]
+        dump_events: Option<PathBuf>,
+        /// Decode TTS audio into this 24 kHz WAV file
+        #[arg(long)]
+        decode_out: Option<PathBuf>,
+        /// Trailing silence (seconds) to flush the last sentence
+        #[arg(long, default_value_t = 3)]
+        tail_silence: u32,
+        /// Test hook: drop the connection N seconds in, to exercise reconnect
+        #[arg(long)]
+        simulate_disconnect: Option<u64>,
+    },
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let cli = Cli::parse();
+    tracing_subscriber::fmt()
+        .with_env_filter(if cli.debug { "debug" } else { "info" })
+        .init();
+
+    let config_path = cli.config.unwrap_or_else(Config::default_path);
+
+    match cli.command {
+        Command::Config => {
+            let config = Config::load(&config_path)?;
+            let mask = |s: &str| {
+                if s.len() > 4 {
+                    format!("{}…", &s[..4])
+                } else if s.is_empty() {
+                    "(empty)".to_string()
+                } else {
+                    "…".to_string()
+                }
+            };
+            println!("config file:     {}", config_path.display());
+            println!("app_key:         {}", mask(&config.app_key));
+            println!("access_key:      {}", mask(&config.access_key));
+            println!("resource_id:     {}", config.resource_id);
+            println!("mode:            {}", config.mode.as_str());
+            println!(
+                "languages:       {} -> {}",
+                config.source_language, config.target_language
+            );
+            match config.validate() {
+                Ok(()) => println!("credentials:     OK"),
+                Err(e) => println!("credentials:     INCOMPLETE ({e})"),
+            }
+        }
+        Command::Translate {
+            input,
+            from_lang,
+            to_lang,
+            mode,
+            dump_events,
+            decode_out,
+            tail_silence,
+            simulate_disconnect,
+        } => {
+            let mut config = Config::load_validated(&config_path)?;
+            if let Some(l) = from_lang {
+                config.source_language = l;
+            }
+            if let Some(l) = to_lang {
+                config.target_language = l;
+            }
+            if let Some(m) = mode {
+                config.mode = match m.as_str() {
+                    "s2s" => booth_core::Mode::S2s,
+                    "s2t" => booth_core::Mode::S2t,
+                    other => anyhow::bail!("invalid mode {other:?}, expected s2s or s2t"),
+                };
+            }
+            translate::run(
+                &config,
+                translate::TranslateArgs {
+                    input,
+                    dump_events,
+                    decode_out,
+                    tail_silence_secs: tail_silence,
+                    simulate_disconnect_secs: simulate_disconnect,
+                },
+            )
+            .await?;
+        }
+    }
+    Ok(())
+}

@@ -1,0 +1,34 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/booth-proto",
+    "crates/booth-core",
+    "crates/booth-capture",
+    "crates/booth-cli",
+]
+
+[workspace.package]
+edition = "2021"
+version = "2.0.0-dev"
+license = "MIT"
+
+[workspace.dependencies]
+booth-proto = { path = "crates/booth-proto" }
+booth-core = { path = "crates/booth-core" }
+booth-capture = { path = "crates/booth-capture" }
+
+prost = "0.13"
+prost-build = "0.13"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "signal", "fs"] }
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-native-roots"] }
+futures-util = "0.3"
+bytes = "1"
+uuid = { version = "1", features = ["v4"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+clap = { version = "4", features = ["derive"] }
+dirs = "6"

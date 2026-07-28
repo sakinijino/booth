@@ -24,3 +24,11 @@ output/
 # Node (不属于本项目)
 package-lock.json
 node_modules/
+
+# Rust
+/target/
+
+# 本地凭据防呆（凭据只放 ~/.booth/config.json，永不入库）
+*.credentials.json
+.env
+.env.*

@@ -1,0 +1,14 @@
+[package]
+name = "booth-capture"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+bytes = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Core Audio Process Tap bindings land in stage 3 (cidre spike, Swift bridge
+# fallback). Kept empty until then so the whole workspace builds on Linux.
