@@ -24,7 +24,22 @@
     指数退避重连（0.5s→30s，上限 10 次）、断线期 5s 有界音频缓冲、错误分级
   - 实测：`--decode-out` 出 23.2s 中文语音 WAV；`--simulate-disconnect 8` 重连后字幕/TTS 延续
   - `playback.rs`（macOS-gated，cpal + rtrb + 线性重采样 + 原子音量）：**未编译验证，Mac 首要任务**
-- [ ] **阶段 3** booth-capture：Core Audio Process Tap（须 Mac，cidre spike 2 天 timebox）
+- [x] **阶段 3-spike** Core Audio Process Tap 可行性（Mac ✅ 2026-07-28，spike 代码在
+  scratchpad，结论如下；正式并入 booth-capture 待做）
+  - cidre 0.16.1（crates.io，需 default features——`at` 单独开会编译失败）全链路可用：
+    `TapDesc::with_mono_global_tap_excluding_processes` → tap 格式 48kHz/mono/f32
+    → 私有聚合设备 → IOProc 收 f32 → 实采 rms≈0.18 真实音频。**BlackHole 与
+    SwitchAudioSource 可以彻底退役**（连"切系统输出"这步都不需要了）
+  - **关键坑 1**：聚合设备必须 `set_full_sub_device_list([默认输出设备 uid])` 提供时钟，
+    否则 `AudioDeviceStart` 报 `'nope'`（= kAudioHardwareIllegalOperationError，
+    **不是权限错**，别被骗去查 TCC）
+  - **关键坑 2**：TCC `kAudioTapPropertyFormat` 权限（"仅录制系统音频"）归因到*负责进程*。
+    tmux 下跑永远静默拒绝（tmux 无法弹框）；Ghostty/Terminal 直跑会正常弹框。
+    打包 .app 需要 `NSAudioCaptureUsageDescription`；纯 CLI 可用
+    `-sectcreate __TEXT __info_plist` 嵌入（build.rs 用 `rustc-link-arg-bins`）
+  - IOProc 实测：mono tap 下 input 为 1 个 buffer、1 声道、512 帧/回调（~10.7ms@48k）
+- [ ] **阶段 3** booth-capture 正式实现：spike 代码产品化（48k→16k 重采样、100ms 分块、
+  mpsc 交付、CaptureHandle 生命周期、错误分级），接口已在 lib.rs stub 定义
 - [ ] **阶段 4** CLI `booth live` 实时同传（须 Mac）
 - [ ] **阶段 5-8** Tauri 壳 / NSPanel / 增强 / 打包
 
