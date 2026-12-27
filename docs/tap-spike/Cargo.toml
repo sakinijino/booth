@@ -1,0 +1,7 @@
+[package]
+name = "tap-spike"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+cidre = "0.16.1"

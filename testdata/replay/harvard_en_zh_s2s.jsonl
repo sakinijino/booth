@@ -1,0 +1,356 @@
+{"event_code":650,"name":"Other","t_ms":3803}
+{"name":"SourceSubtitleResponse","t_ms":3813,"text":"The"}
+{"name":"SourceSubtitleResponse","t_ms":3826,"text":" bir"}
+{"name":"SourceSubtitleResponse","t_ms":3839,"text":"ch"}
+{"name":"SourceSubtitleResponse","t_ms":3851,"text":" canoe"}
+{"name":"SourceSubtitleResponse","t_ms":3863,"text":" slid"}
+{"name":"SourceSubtitleResponse","t_ms":3876,"text":" on"}
+{"name":"SourceSubtitleResponse","t_ms":3887,"text":" the"}
+{"name":"SourceSubtitleResponse","t_ms":3900,"text":" smooth"}
+{"name":"SourceSubtitleResponse","t_ms":3913,"text":" pl"}
+{"name":"SourceSubtitleResponse","t_ms":3924,"text":"anks"}
+{"name":"SourceSubtitleResponse","t_ms":3935,"text":"."}
+{"name":"SourceSubtitleResponse","t_ms":3952,"text":" "}
+{"end_ms":3152,"name":"SourceSubtitleEnd","start_ms":432,"t_ms":3952,"text":"The birch canoe slid on the smooth planks. "}
+{"event_code":653,"name":"Other","t_ms":3953}
+{"name":"TranslationSubtitleResponse","t_ms":3978,"text":"桦"}
+{"name":"TranslationSubtitleResponse","t_ms":4033,"text":"木"}
+{"name":"TranslationSubtitleResponse","t_ms":4095,"text":"独木"}
+{"name":"TranslationSubtitleResponse","t_ms":4161,"text":"舟"}
+{"name":"TranslationSubtitleResponse","t_ms":4227,"text":"在"}
+{"name":"TranslationSubtitleResponse","t_ms":4297,"text":"光滑"}
+{"name":"TranslationSubtitleResponse","t_ms":4363,"text":"的"}
+{"name":"TranslationSubtitleResponse","t_ms":4426,"text":"木板"}
+{"name":"TranslationSubtitleResponse","t_ms":4494,"text":"上"}
+{"name":"TTSSentenceStart","t_ms":4547}
+{"bytes":2779,"name":"TTSResponse","t_ms":4550}
+{"name":"TranslationSubtitleResponse","t_ms":4560,"text":"滑动"}
+{"bytes":3901,"name":"TTSResponse","t_ms":4633}
+{"name":"TranslationSubtitleResponse","t_ms":4634,"text":"。"}
+{"bytes":4240,"name":"TTSResponse","t_ms":4681}
+{"end_ms":3152,"name":"TranslationSubtitleEnd","start_ms":432,"t_ms":4715,"text":"桦木独木舟在光滑的木板上滑动。"}
+{"bytes":4413,"name":"TTSResponse","t_ms":4771}
+{"bytes":4181,"name":"TTSResponse","t_ms":4935}
+{"bytes":3809,"name":"TTSResponse","t_ms":5094}
+{"event_code":154,"name":"Other","t_ms":5195}
+{"bytes":4399,"name":"TTSResponse","t_ms":5285}
+{"bytes":1257,"name":"TTSResponse","t_ms":5369}
+{"bytes":1215,"name":"TTSResponse","t_ms":5370}
+{"bytes":496,"name":"TTSResponse","t_ms":5370}
+{"name":"TTSSentenceEnd","t_ms":5370}
+{"event_code":650,"name":"Other","t_ms":6994}
+{"name":"SourceSubtitleResponse","t_ms":7011,"text":"Gl"}
+{"name":"SourceSubtitleResponse","t_ms":7019,"text":"ue"}
+{"name":"SourceSubtitleResponse","t_ms":7029,"text":" the"}
+{"name":"SourceSubtitleResponse","t_ms":7045,"text":" sheet"}
+{"name":"SourceSubtitleResponse","t_ms":7057,"text":" to"}
+{"name":"SourceSubtitleResponse","t_ms":7072,"text":" the"}
+{"name":"SourceSubtitleResponse","t_ms":7085,"text":" dark"}
+{"name":"SourceSubtitleResponse","t_ms":7099,"text":" blue"}
+{"name":"SourceSubtitleResponse","t_ms":7112,"text":" background"}
+{"name":"SourceSubtitleResponse","t_ms":7129,"text":"."}
+{"name":"SourceSubtitleResponse","t_ms":7142,"text":" "}
+{"end_ms":6352,"name":"SourceSubtitleEnd","start_ms":4272,"t_ms":7142,"text":"Glue the sheet to the dark blue background. "}
+{"event_code":653,"name":"Other","t_ms":7142}
+{"name":"TranslationSubtitleResponse","t_ms":7166,"text":"将"}
+{"name":"TranslationSubtitleResponse","t_ms":7226,"text":"纸张"}
+{"name":"TranslationSubtitleResponse","t_ms":7286,"text":"粘贴"}
+{"name":"TranslationSubtitleResponse","t_ms":7347,"text":"到"}
+{"name":"TranslationSubtitleResponse","t_ms":7408,"text":"深蓝色"}
+{"name":"TranslationSubtitleResponse","t_ms":7469,"text":"背景"}
+{"name":"TranslationSubtitleResponse","t_ms":7541,"text":"上"}
+{"name":"TTSSentenceStart","t_ms":7580}
+{"bytes":2753,"name":"TTSResponse","t_ms":7582}
+{"name":"TranslationSubtitleResponse","t_ms":7605,"text":"。"}
+{"bytes":4380,"name":"TTSResponse","t_ms":7630}
+{"end_ms":6352,"name":"TranslationSubtitleEnd","start_ms":4272,"t_ms":7716,"text":"将纸张粘贴到深蓝色背景上。"}
+{"bytes":4171,"name":"TTSResponse","t_ms":7759}
+{"bytes":4121,"name":"TTSResponse","t_ms":7897}
+{"bytes":4012,"name":"TTSResponse","t_ms":8032}
+{"event_code":154,"name":"Other","t_ms":8123}
+{"bytes":4489,"name":"TTSResponse","t_ms":8171}
+{"bytes":1215,"name":"TTSResponse","t_ms":8219}
+{"bytes":1475,"name":"TTSResponse","t_ms":8219}
+{"bytes":427,"name":"TTSResponse","t_ms":8220}
+{"name":"TTSSentenceEnd","t_ms":8220}
+{"event_code":650,"name":"Other","t_ms":10196}
+{"name":"SourceSubtitleResponse","t_ms":10207,"text":"It"}
+{"name":"SourceSubtitleResponse","t_ms":10220,"text":" is"}
+{"name":"SourceSubtitleResponse","t_ms":10236,"text":" easy"}
+{"name":"SourceSubtitleResponse","t_ms":10245,"text":" to"}
+{"name":"SourceSubtitleResponse","t_ms":10256,"text":" tell"}
+{"name":"SourceSubtitleResponse","t_ms":10271,"text":" the"}
+{"name":"SourceSubtitleResponse","t_ms":10286,"text":" depth"}
+{"name":"SourceSubtitleResponse","t_ms":10300,"text":" of"}
+{"name":"SourceSubtitleResponse","t_ms":10313,"text":" a"}
+{"name":"SourceSubtitleResponse","t_ms":10324,"text":" well"}
+{"name":"SourceSubtitleResponse","t_ms":10342,"text":"."}
+{"name":"SourceSubtitleResponse","t_ms":10353,"text":" "}
+{"end_ms":9552,"name":"SourceSubtitleEnd","start_ms":7792,"t_ms":10354,"text":"It is easy to tell the depth of a well. "}
+{"event_code":653,"name":"Other","t_ms":10354}
+{"name":"TranslationSubtitleResponse","t_ms":10378,"text":"很"}
+{"name":"TranslationSubtitleResponse","t_ms":10451,"text":"容易"}
+{"name":"TranslationSubtitleResponse","t_ms":10514,"text":"就能"}
+{"name":"TranslationSubtitleResponse","t_ms":10574,"text":"看出"}
+{"name":"TranslationSubtitleResponse","t_ms":10633,"text":"井"}
+{"name":"TranslationSubtitleResponse","t_ms":10697,"text":"的"}
+{"name":"TranslationSubtitleResponse","t_ms":10760,"text":"深度"}
+{"name":"TTSSentenceStart","t_ms":10770}
+{"bytes":2608,"name":"TTSResponse","t_ms":10774}
+{"name":"TranslationSubtitleResponse","t_ms":10825,"text":"。"}
+{"end_ms":9552,"name":"TranslationSubtitleEnd","start_ms":7792,"t_ms":10892,"text":"很容易就能看出井的深度。"}
+{"bytes":4068,"name":"TTSResponse","t_ms":10952}
+{"bytes":4210,"name":"TTSResponse","t_ms":11109}
+{"bytes":4037,"name":"TTSResponse","t_ms":11216}
+{"event_code":154,"name":"Other","t_ms":11261}
+{"bytes":4253,"name":"TTSResponse","t_ms":11329}
+{"bytes":3841,"name":"TTSResponse","t_ms":11368}
+{"bytes":1156,"name":"TTSResponse","t_ms":11369}
+{"bytes":372,"name":"TTSResponse","t_ms":11369}
+{"name":"TTSSentenceEnd","t_ms":11369}
+{"event_code":650,"name":"Other","t_ms":13387}
+{"name":"SourceSubtitleResponse","t_ms":13400,"text":"These"}
+{"name":"SourceSubtitleResponse","t_ms":13417,"text":" days"}
+{"name":"SourceSubtitleResponse","t_ms":13422,"text":" a"}
+{"name":"SourceSubtitleResponse","t_ms":13435,"text":" chicken"}
+{"name":"SourceSubtitleResponse","t_ms":13449,"text":" leg"}
+{"name":"SourceSubtitleResponse","t_ms":13464,"text":" is"}
+{"name":"SourceSubtitleResponse","t_ms":13474,"text":" a"}
+{"name":"SourceSubtitleResponse","t_ms":13489,"text":" rare"}
+{"name":"SourceSubtitleResponse","t_ms":13502,"text":" dish"}
+{"name":"SourceSubtitleResponse","t_ms":13512,"text":"."}
+{"name":"SourceSubtitleResponse","t_ms":13526,"text":" "}
+{"end_ms":12912,"name":"SourceSubtitleEnd","start_ms":10832,"t_ms":13527,"text":"These days a chicken leg is a rare dish. "}
+{"event_code":653,"name":"Other","t_ms":13529}
+{"name":"TranslationSubtitleResponse","t_ms":13553,"text":"如今"}
+{"name":"TranslationSubtitleResponse","t_ms":13622,"text":"，"}
+{"name":"TranslationSubtitleResponse","t_ms":13689,"text":"鸡腿"}
+{"name":"TranslationSubtitleResponse","t_ms":13764,"text":"是"}
+{"name":"TranslationSubtitleResponse","t_ms":13825,"text":"一道"}
+{"name":"TranslationSubtitleResponse","t_ms":13904,"text":"难得"}
+{"name":"TranslationSubtitleResponse","t_ms":13949,"text":"的"}
+{"name":"TTSSentenceStart","t_ms":13986}
+{"bytes":2615,"name":"TTSResponse","t_ms":13990}
+{"name":"TranslationSubtitleResponse","t_ms":14018,"text":"菜肴"}
+{"name":"TranslationSubtitleResponse","t_ms":14073,"text":"。"}
+{"end_ms":12912,"name":"TranslationSubtitleEnd","start_ms":10832,"t_ms":14133,"text":"如今，鸡腿是一道难得的菜肴。"}
+{"bytes":3793,"name":"TTSResponse","t_ms":14145}
+{"bytes":3566,"name":"TTSResponse","t_ms":14278}
+{"bytes":4233,"name":"TTSResponse","t_ms":14400}
+{"bytes":4365,"name":"TTSResponse","t_ms":14525}
+{"event_code":154,"name":"Other","t_ms":14629}
+{"bytes":4106,"name":"TTSResponse","t_ms":14651}
+{"bytes":4190,"name":"TTSResponse","t_ms":14687}
+{"bytes":1127,"name":"TTSResponse","t_ms":14730}
+{"bytes":1243,"name":"TTSResponse","t_ms":14732}
+{"bytes":463,"name":"TTSResponse","t_ms":14732}
+{"name":"TTSSentenceEnd","t_ms":14732}
+{"event_code":650,"name":"Other","t_ms":16623}
+{"name":"SourceSubtitleResponse","t_ms":16637,"text":"R"}
+{"name":"SourceSubtitleResponse","t_ms":16649,"text":"ice"}
+{"name":"SourceSubtitleResponse","t_ms":16663,"text":" is"}
+{"name":"SourceSubtitleResponse","t_ms":16676,"text":" often"}
+{"name":"SourceSubtitleResponse","t_ms":16688,"text":" served"}
+{"name":"SourceSubtitleResponse","t_ms":16702,"text":" in"}
+{"name":"SourceSubtitleResponse","t_ms":16717,"text":" round"}
+{"name":"SourceSubtitleResponse","t_ms":16731,"text":" bowls"}
+{"name":"SourceSubtitleResponse","t_ms":16747,"text":"."}
+{"name":"SourceSubtitleResponse","t_ms":16766,"text":" "}
+{"end_ms":16272,"name":"SourceSubtitleEnd","start_ms":14192,"t_ms":16766,"text":"Rice is often served in round bowls. "}
+{"event_code":653,"name":"Other","t_ms":16766}
+{"name":"TranslationSubtitleResponse","t_ms":16814,"text":"米饭"}
+{"name":"TranslationSubtitleResponse","t_ms":16883,"text":"通常"}
+{"name":"TranslationSubtitleResponse","t_ms":16965,"text":"盛"}
+{"name":"TranslationSubtitleResponse","t_ms":17060,"text":"在"}
+{"name":"TranslationSubtitleResponse","t_ms":17142,"text":"圆"}
+{"name":"TranslationSubtitleResponse","t_ms":17228,"text":"碗"}
+{"name":"TTSSentenceStart","t_ms":17289}
+{"bytes":2696,"name":"TTSResponse","t_ms":17294}
+{"name":"TranslationSubtitleResponse","t_ms":17294,"text":"里"}
+{"name":"TranslationSubtitleResponse","t_ms":17361,"text":"。"}
+{"end_ms":16272,"name":"TranslationSubtitleEnd","start_ms":14192,"t_ms":17429,"text":"米饭通常盛在圆碗里。"}
+{"bytes":4057,"name":"TTSResponse","t_ms":17476}
+{"bytes":4218,"name":"TTSResponse","t_ms":17631}
+{"event_code":154,"name":"Other","t_ms":17667}
+{"bytes":4119,"name":"TTSResponse","t_ms":17728}
+{"bytes":2906,"name":"TTSResponse","t_ms":17760}
+{"bytes":1337,"name":"TTSResponse","t_ms":17761}
+{"bytes":559,"name":"TTSResponse","t_ms":17761}
+{"name":"TTSSentenceEnd","t_ms":17761}
+{"event_code":650,"name":"Other","t_ms":19788}
+{"name":"SourceSubtitleResponse","t_ms":19804,"text":"The"}
+{"name":"SourceSubtitleResponse","t_ms":19816,"text":" juice"}
+{"name":"SourceSubtitleResponse","t_ms":19827,"text":" of"}
+{"name":"SourceSubtitleResponse","t_ms":19841,"text":" lem"}
+{"name":"SourceSubtitleResponse","t_ms":19854,"text":"ons"}
+{"name":"SourceSubtitleResponse","t_ms":19867,"text":" makes"}
+{"name":"SourceSubtitleResponse","t_ms":19883,"text":" fine"}
+{"name":"SourceSubtitleResponse","t_ms":19898,"text":" punch"}
+{"name":"SourceSubtitleResponse","t_ms":19912,"text":"."}
+{"name":"SourceSubtitleResponse","t_ms":19926,"text":" "}
+{"end_ms":19472,"name":"SourceSubtitleEnd","start_ms":17392,"t_ms":19926,"text":"The juice of lemons makes fine punch. "}
+{"event_code":653,"name":"Other","t_ms":19927}
+{"name":"TranslationSubtitleResponse","t_ms":19953,"text":"柠檬汁"}
+{"name":"TranslationSubtitleResponse","t_ms":20030,"text":"是"}
+{"name":"TranslationSubtitleResponse","t_ms":20101,"text":"很好"}
+{"name":"TranslationSubtitleResponse","t_ms":20178,"text":"的"}
+{"name":"TranslationSubtitleResponse","t_ms":20243,"text":"潘"}
+{"name":"TTSSentenceStart","t_ms":20313}
+{"bytes":2629,"name":"TTSResponse","t_ms":20317}
+{"name":"TranslationSubtitleResponse","t_ms":20325,"text":"趣"}
+{"name":"TranslationSubtitleResponse","t_ms":20393,"text":"酒"}
+{"bytes":4320,"name":"TTSResponse","t_ms":20431}
+{"name":"TranslationSubtitleResponse","t_ms":20470,"text":"。"}
+{"end_ms":19472,"name":"TranslationSubtitleEnd","start_ms":17392,"t_ms":20534,"text":"柠檬汁是很好的潘趣酒。"}
+{"bytes":4356,"name":"TTSResponse","t_ms":20608}
+{"bytes":3969,"name":"TTSResponse","t_ms":20755}
+{"event_code":154,"name":"Other","t_ms":20847}
+{"bytes":4154,"name":"TTSResponse","t_ms":20887}
+{"bytes":895,"name":"TTSResponse","t_ms":20927}
+{"bytes":1371,"name":"TTSResponse","t_ms":20931}
+{"bytes":682,"name":"TTSResponse","t_ms":20932}
+{"name":"TTSSentenceEnd","t_ms":20932}
+{"event_code":650,"name":"Other","t_ms":23005}
+{"name":"SourceSubtitleResponse","t_ms":23021,"text":"The"}
+{"name":"SourceSubtitleResponse","t_ms":23036,"text":" box"}
+{"name":"SourceSubtitleResponse","t_ms":23051,"text":" was"}
+{"name":"SourceSubtitleResponse","t_ms":23063,"text":" thrown"}
+{"name":"SourceSubtitleResponse","t_ms":23075,"text":" beside"}
+{"name":"SourceSubtitleResponse","t_ms":23094,"text":" the"}
+{"name":"SourceSubtitleResponse","t_ms":23104,"text":" parked"}
+{"name":"SourceSubtitleResponse","t_ms":23115,"text":" truck"}
+{"name":"SourceSubtitleResponse","t_ms":23130,"text":"."}
+{"name":"SourceSubtitleResponse","t_ms":23143,"text":" "}
+{"end_ms":22352,"name":"SourceSubtitleEnd","start_ms":20432,"t_ms":23144,"text":"The box was thrown beside the parked truck. "}
+{"event_code":653,"name":"Other","t_ms":23144}
+{"name":"TranslationSubtitleResponse","t_ms":23184,"text":"盒子"}
+{"name":"TranslationSubtitleResponse","t_ms":23261,"text":"被"}
+{"name":"TranslationSubtitleResponse","t_ms":23326,"text":"扔"}
+{"name":"TranslationSubtitleResponse","t_ms":23392,"text":"在"}
+{"name":"TranslationSubtitleResponse","t_ms":23458,"text":"停"}
+{"name":"TranslationSubtitleResponse","t_ms":23525,"text":"着"}
+{"name":"TranslationSubtitleResponse","t_ms":23592,"text":"的"}
+{"name":"TTSSentenceStart","t_ms":23596}
+{"bytes":2552,"name":"TTSResponse","t_ms":23599}
+{"name":"TranslationSubtitleResponse","t_ms":23657,"text":"卡车"}
+{"name":"TranslationSubtitleResponse","t_ms":23719,"text":"旁"}
+{"bytes":4017,"name":"TTSResponse","t_ms":23776}
+{"name":"TranslationSubtitleResponse","t_ms":23780,"text":"。"}
+{"end_ms":22352,"name":"TranslationSubtitleEnd","start_ms":20432,"t_ms":23842,"text":"盒子被扔在停着的卡车旁。"}
+{"bytes":4000,"name":"TTSResponse","t_ms":23913}
+{"bytes":4330,"name":"TTSResponse","t_ms":24057}
+{"event_code":154,"name":"Other","t_ms":24120}
+{"bytes":4693,"name":"TTSResponse","t_ms":24168}
+{"bytes":3093,"name":"TTSResponse","t_ms":24212}
+{"bytes":1240,"name":"TTSResponse","t_ms":24212}
+{"bytes":397,"name":"TTSResponse","t_ms":24213}
+{"name":"TTSSentenceEnd","t_ms":24213}
+{"event_code":650,"name":"Other","t_ms":26191}
+{"name":"SourceSubtitleResponse","t_ms":26204,"text":"The"}
+{"name":"SourceSubtitleResponse","t_ms":26217,"text":" h"}
+{"name":"SourceSubtitleResponse","t_ms":26227,"text":"ogs"}
+{"name":"SourceSubtitleResponse","t_ms":26240,"text":" were"}
+{"name":"SourceSubtitleResponse","t_ms":26251,"text":" fed"}
+{"name":"SourceSubtitleResponse","t_ms":26263,"text":" chopped"}
+{"name":"SourceSubtitleResponse","t_ms":26277,"text":" corn"}
+{"name":"SourceSubtitleResponse","t_ms":26287,"text":" and"}
+{"name":"SourceSubtitleResponse","t_ms":26300,"text":" garbage"}
+{"name":"SourceSubtitleResponse","t_ms":26312,"text":"."}
+{"name":"SourceSubtitleResponse","t_ms":26327,"text":" "}
+{"end_ms":25872,"name":"SourceSubtitleEnd","start_ms":23792,"t_ms":26327,"text":"The hogs were fed chopped corn and garbage. "}
+{"event_code":653,"name":"Other","t_ms":26328}
+{"name":"TranslationSubtitleResponse","t_ms":26370,"text":"猪"}
+{"name":"TranslationSubtitleResponse","t_ms":26428,"text":"吃"}
+{"name":"TranslationSubtitleResponse","t_ms":26501,"text":"的"}
+{"name":"TranslationSubtitleResponse","t_ms":26567,"text":"是"}
+{"name":"TranslationSubtitleResponse","t_ms":26635,"text":"切碎"}
+{"name":"TranslationSubtitleResponse","t_ms":26698,"text":"的"}
+{"name":"TranslationSubtitleResponse","t_ms":26766,"text":"玉米"}
+{"name":"TTSSentenceStart","t_ms":26777}
+{"bytes":2590,"name":"TTSResponse","t_ms":26779}
+{"name":"TranslationSubtitleResponse","t_ms":26853,"text":"和"}
+{"name":"TranslationSubtitleResponse","t_ms":26918,"text":"垃圾"}
+{"bytes":4140,"name":"TTSResponse","t_ms":26956}
+{"name":"TranslationSubtitleResponse","t_ms":26996,"text":"。"}
+{"end_ms":25872,"name":"TranslationSubtitleEnd","start_ms":23792,"t_ms":27066,"text":"猪吃的是切碎的玉米和垃圾。"}
+{"bytes":4125,"name":"TTSResponse","t_ms":27133}
+{"bytes":4216,"name":"TTSResponse","t_ms":27277}
+{"event_code":154,"name":"Other","t_ms":27385}
+{"bytes":3345,"name":"TTSResponse","t_ms":27403}
+{"bytes":4384,"name":"TTSResponse","t_ms":27450}
+{"bytes":1030,"name":"TTSResponse","t_ms":27484}
+{"bytes":1388,"name":"TTSResponse","t_ms":27484}
+{"bytes":467,"name":"TTSResponse","t_ms":27485}
+{"name":"TTSSentenceEnd","t_ms":27485}
+{"event_code":650,"name":"Other","t_ms":29417}
+{"name":"SourceSubtitleResponse","t_ms":29435,"text":"Four"}
+{"name":"SourceSubtitleResponse","t_ms":29457,"text":" hours"}
+{"name":"SourceSubtitleResponse","t_ms":29476,"text":" of"}
+{"name":"SourceSubtitleResponse","t_ms":29490,"text":" steady"}
+{"name":"SourceSubtitleResponse","t_ms":29503,"text":" work"}
+{"name":"SourceSubtitleResponse","t_ms":29517,"text":" faced"}
+{"name":"SourceSubtitleResponse","t_ms":29533,"text":" us"}
+{"name":"SourceSubtitleResponse","t_ms":29549,"text":"."}
+{"name":"SourceSubtitleResponse","t_ms":29563,"text":" "}
+{"end_ms":28752,"name":"SourceSubtitleEnd","start_ms":27152,"t_ms":29564,"text":"Four hours of steady work faced us. "}
+{"event_code":653,"name":"Other","t_ms":29564}
+{"name":"TranslationSubtitleResponse","t_ms":29598,"text":"我们"}
+{"name":"TranslationSubtitleResponse","t_ms":29653,"text":"面临"}
+{"name":"TranslationSubtitleResponse","t_ms":29711,"text":"着"}
+{"name":"TranslationSubtitleResponse","t_ms":29774,"text":"四个"}
+{"name":"TranslationSubtitleResponse","t_ms":29836,"text":"小时"}
+{"name":"TranslationSubtitleResponse","t_ms":29899,"text":"的"}
+{"name":"TranslationSubtitleResponse","t_ms":29962,"text":"稳定"}
+{"name":"TTSSentenceStart","t_ms":29968}
+{"bytes":2434,"name":"TTSResponse","t_ms":29973}
+{"name":"TranslationSubtitleResponse","t_ms":30034,"text":"工作"}
+{"name":"TranslationSubtitleResponse","t_ms":30109,"text":"。"}
+{"bytes":3975,"name":"TTSResponse","t_ms":30160}
+{"end_ms":28752,"name":"TranslationSubtitleEnd","start_ms":27152,"t_ms":30176,"text":"我们面临着四个小时的稳定工作。"}
+{"bytes":4173,"name":"TTSResponse","t_ms":30312}
+{"bytes":4171,"name":"TTSResponse","t_ms":30435}
+{"bytes":4186,"name":"TTSResponse","t_ms":30569}
+{"event_code":154,"name":"Other","t_ms":30642}
+{"bytes":3667,"name":"TTSResponse","t_ms":30681}
+{"bytes":3715,"name":"TTSResponse","t_ms":30720}
+{"bytes":1362,"name":"TTSResponse","t_ms":30721}
+{"bytes":740,"name":"TTSResponse","t_ms":30722}
+{"name":"TTSSentenceEnd","t_ms":30722}
+{"event_code":650,"name":"Other","t_ms":32603}
+{"name":"SourceSubtitleResponse","t_ms":32615,"text":"A"}
+{"name":"SourceSubtitleResponse","t_ms":32626,"text":" large"}
+{"name":"SourceSubtitleResponse","t_ms":32641,"text":" size"}
+{"name":"SourceSubtitleResponse","t_ms":32654,"text":" in"}
+{"name":"SourceSubtitleResponse","t_ms":32671,"text":" stockings"}
+{"name":"SourceSubtitleResponse","t_ms":32683,"text":" is"}
+{"name":"SourceSubtitleResponse","t_ms":32699,"text":" hard"}
+{"name":"SourceSubtitleResponse","t_ms":32710,"text":" to"}
+{"name":"SourceSubtitleResponse","t_ms":32726,"text":" sell"}
+{"name":"SourceSubtitleResponse","t_ms":32735,"text":"."}
+{"name":"SourceSubtitleResponse","t_ms":32752,"text":" "}
+{"end_ms":32132,"name":"SourceSubtitleEnd","start_ms":30052,"t_ms":32752,"text":"A large size in stockings is hard to sell. "}
+{"event_code":653,"name":"Other","t_ms":32752}
+{"name":"TranslationSubtitleResponse","t_ms":32790,"text":"大号"}
+{"name":"TranslationSubtitleResponse","t_ms":32847,"text":"长"}
+{"name":"TranslationSubtitleResponse","t_ms":32910,"text":"筒"}
+{"name":"TranslationSubtitleResponse","t_ms":32970,"text":"袜"}
+{"name":"TranslationSubtitleResponse","t_ms":33029,"text":"很难"}
+{"name":"TranslationSubtitleResponse","t_ms":33085,"text":"卖"}
+{"name":"TranslationSubtitleResponse","t_ms":33141,"text":"。"}
+{"end_ms":32132,"name":"TranslationSubtitleEnd","start_ms":30052,"t_ms":33204,"text":"大号长筒袜很难卖。"}
+{"name":"TTSSentenceStart","t_ms":33270}
+{"bytes":2691,"name":"TTSResponse","t_ms":33274}
+{"bytes":3962,"name":"TTSResponse","t_ms":33326}
+{"bytes":3987,"name":"TTSResponse","t_ms":33383}
+{"bytes":3553,"name":"TTSResponse","t_ms":33476}
+{"bytes":3415,"name":"TTSResponse","t_ms":33608}
+{"event_code":154,"name":"Other","t_ms":33628}
+{"bytes":2572,"name":"TTSResponse","t_ms":33688}
+{"bytes":1126,"name":"TTSResponse","t_ms":33689}
+{"bytes":607,"name":"TTSResponse","t_ms":33691}
+{"name":"TTSSentenceEnd","t_ms":33691}
+{"event_code":250,"name":"Other","t_ms":34900}
+{"event_code":250,"name":"Other","t_ms":35828}
+{"event_code":250,"name":"Other","t_ms":36885}
+{"event_code":154,"name":"Other","t_ms":36899}
+{"name":"SessionFinished","t_ms":36920}

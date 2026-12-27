@@ -1,8 +1,4 @@
-# Pre-commit hooks for rt_translate
-# See https://pre-commit.com for more information
-
 repos:
-  # General file checks
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v5.0.0
     hooks:
@@ -11,23 +7,20 @@ repos:
       - id: check-yaml
       - id: check-added-large-files
       - id: check-json
+        exclude: ^ui/tsconfig.*\.json$
       - id: check-toml
       - id: check-merge-conflict
-      - id: debug-statements
-      - id: mixed-line-ending
-
-  # Python formatting and linting with ruff
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.9.5
+  - repo: local
     hooks:
-      - id: ruff-format
-      - id: ruff
-        args: [--fix, --exit-non-zero-on-fix]
-
-  # Type checking with mypy
-  - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v1.15.0
-    hooks:
-      - id: mypy
-        args: [--ignore-missing-imports, --allow-untyped-calls, --no-strict-optional]
-        exclude: ^src/python_protogen/
+      - id: rustfmt
+        name: Rust formatting
+        language: system
+        entry: cargo fmt --all -- --check
+        types: [rust]
+        pass_filenames: false
+      - id: subtitle-tests
+        name: Subtitle replay and export
+        language: system
+        entry: node --experimental-strip-types --test ui/tests/transcript.test.mjs
+        files: ^(ui/|testdata/replay/)
+        pass_filenames: false

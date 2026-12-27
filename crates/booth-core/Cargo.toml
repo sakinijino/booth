@@ -1,0 +1,26 @@
+[package]
+name = "booth-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+booth-capture.workspace = true
+tempfile = "3"
+booth-proto = { workspace = true }
+prost = { workspace = true }
+tokio = { workspace = true }
+tokio-tungstenite = { workspace = true }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+opus = "0.3"
+futures-util = { workspace = true }
+uuid = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+dirs = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+cpal = "0.15"
+rtrb = "0.3"

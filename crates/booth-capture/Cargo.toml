@@ -1,0 +1,14 @@
+[package]
+name = "booth-capture"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+thiserror = { workspace = true }
+tokio = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+cidre = { version = "0.16", default-features = false, features = ["core_audio", "av", "cm", "blocks", "dispatch", "cg", "macos_14_2"] }
+rtrb = "0.3"
+tracing = { workspace = true }

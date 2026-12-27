@@ -1,26 +1,23 @@
-# Python-generated files
+/target/
+/dist/
+/output/
+*.app
+.DS_Store
+
+node_modules/
+.pnpm-store/
+package-lock.json
+ui/dist/
+
+# Local credentials and generated captures
+*.credentials.json
+.env
+.env.*
+/capture.wav
+
+# Left over in checkouts upgraded from Booth 1
+.venv/
 __pycache__/
-*.py[oc]
-build/
-dist/
-wheels/
-*.egg-info
-
-# Virtual environments
-.venv
-
-# Test artifacts
 .pytest_cache/
 .coverage
 htmlcov/
-
-# Output files
-output/
-
-# macOS
-.DS_Store
-*.app
-
-# Node (不属于本项目)
-package-lock.json
-node_modules/

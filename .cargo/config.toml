@@ -1,0 +1,5 @@
+# Workspace-level build environment.
+[env]
+# audiopus_sys bundles an old libopus CMakeLists; CMake >= 4 refuses
+# projects declaring < 3.5 without this override.
+CMAKE_POLICY_VERSION_MINIMUM = "3.5"
