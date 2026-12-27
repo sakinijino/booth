@@ -15,7 +15,7 @@ permissions: {}
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
 
 jobs:
   version:
@@ -104,8 +104,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Install Android SDK
-        run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
+      - name: Ensure Android SDK and build tools are installed
+        run: |
+          if [[ ! -f "$ANDROID_HOME/platforms/android-37.0/android.jar" || ! -x "$ANDROID_HOME/build-tools/36.0.0/aapt" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0"
+          fi
       - name: Test and build unsigned APK
         env:
           VERSION: ${{ needs.version.outputs.name }}
@@ -137,7 +140,7 @@ jobs:
           CODE: ${{ needs.version.outputs.code }}
         run: |
           bin="$ANDROID_HOME/build-tools/36.0.0"
-          test -x "$bin/apksigner" || sdkmanager "build-tools;36.0.0"
+          test -x "$bin/apksigner" || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
           "$bin/zipalign" -c -P 16 4 app-release-unsigned.apk
           "$bin/aapt" dump badging app-release-unsigned.apk > metadata.txt
           grep -F "package: name='com.sakinijino.booth' versionCode='$CODE' versionName='$VERSION'" metadata.txt
