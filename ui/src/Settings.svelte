@@ -6,6 +6,9 @@
 
   let { config, close, saved }: { config: Settings, close: () => void, saved: (config: Settings) => void } = $props()
   let dialog: HTMLDialogElement
+  let authMode = $state<Settings['auth_mode']>('api_key')
+  let envAuth = $derived(config.env_api_key || config.env_app_key || config.env_access_key)
+  let apiKey = $state('')
   let appKey = $state('')
   let accessKey = $state('')
   let resource = $state('')
@@ -14,6 +17,7 @@
   let ok = $state(false)
 
   onMount(() => {
+    authMode = config.auth_mode
     resource = config.resource_id
     dialog.showModal()
   })
@@ -23,7 +27,8 @@
     pending = true
     ok = false
     message = ''
-    const draft = { ...config, app_key: appKey, access_key: accessKey, resource_id: resource }
+    const keys = authMode === 'api_key' ? { api_key: apiKey } : { app_key: appKey, access_key: accessKey }
+    const draft = { ...config, ...keys, auth_mode: authMode, resource_id: resource }
     try {
       if (test) {
         await invoke('test_connection', { config: draft })
@@ -48,14 +53,27 @@
     </div>
     <p>在火山引擎控制台开通 AST 同声传译服务后，填入应用凭据。密钥以明文保存在本机的 <code>~/.booth/config.json</code>。</p>
     <fieldset disabled={pending}>
-      <label>App Key
-        <input type="password" autocomplete="off" bind:value={appKey} disabled={config.env_app_key}
-          placeholder={config.env_app_key ? '由环境变量提供' : config.has_app_key ? '已保存，留空保持不变' : '输入 App Key'} />
+      <label>认证方式 {envAuth ? '（由环境变量指定）' : ''}
+        <select bind:value={authMode} disabled={envAuth}>
+          <option value="api_key">API Key</option>
+          <option value="legacy">App Key + Access Key</option>
+        </select>
       </label>
-      <label>Access Key
-        <input type="password" autocomplete="off" bind:value={accessKey} disabled={config.env_access_key}
-          placeholder={config.env_access_key ? '由环境变量提供' : config.has_access_key ? '已保存，留空保持不变' : '输入 Access Key'} />
-      </label>
+      {#if authMode === 'api_key'}
+        <label>API Key
+          <input type="password" autocomplete="off" bind:value={apiKey} disabled={config.env_api_key}
+            placeholder={config.env_api_key ? '由环境变量提供' : config.has_api_key ? '已保存，留空保持不变' : '输入 API Key'} />
+        </label>
+      {:else}
+        <label>App Key
+          <input type="password" autocomplete="off" bind:value={appKey} disabled={config.env_app_key}
+            placeholder={config.env_app_key ? '由环境变量提供' : config.has_app_key ? '已保存，留空保持不变' : '输入 App Key'} />
+        </label>
+        <label>Access Key
+          <input type="password" autocomplete="off" bind:value={accessKey} disabled={config.env_access_key}
+            placeholder={config.env_access_key ? '由环境变量提供' : config.has_access_key ? '已保存，留空保持不变' : '输入 Access Key'} />
+        </label>
+      {/if}
       <label>Resource ID {config.env_resource_id ? '（环境变量）' : ''}
         <input type="text" spellcheck="false" autocomplete="off" bind:value={resource} disabled={config.env_resource_id} />
       </label>
@@ -79,7 +97,8 @@
   .ok { color: var(--teal) }
   fieldset { display: grid; gap: 14px; border: 0; padding: 0; margin: 0 }
   label { font-weight: 550; font-size: 13px }
-  input { display: block; width: 100%; margin-top: 6px; font-weight: 400; color: var(--ink);
+  select { appearance: auto; text-align: left }
+  input, select { display: block; width: 100%; margin-top: 6px; font-weight: 400; color: var(--ink);
     border: 1px solid var(--line); padding: 10px 12px; background: var(--base); border-radius: 8px }
   .notice { font-size: 12px; color: var(--secondary); background: var(--soft); padding: 11px 13px;
     border-radius: 9px; margin-top: 18px; line-height: 1.65 }

@@ -7,7 +7,7 @@ mod wav;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use booth_core::Config;
+use booth_core::{AuthMode, Config};
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
@@ -131,6 +131,12 @@ async fn main() -> Result<()> {
                 }
             };
             println!("config file:     {}", config_path.display());
+            let auth = match config.auth_mode() {
+                AuthMode::ApiKey => "api_key",
+                AuthMode::Legacy => "legacy",
+            };
+            println!("auth_mode:       {auth}");
+            println!("api_key:         {}", mask(&config.api_key));
             println!("app_key:         {}", mask(&config.app_key));
             println!("access_key:      {}", mask(&config.access_key));
             println!("resource_id:     {}", config.resource_id);

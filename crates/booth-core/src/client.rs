@@ -10,12 +10,13 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::{HeaderValue, Request};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::{connect_async_with_config, MaybeTlsStream, WebSocketStream};
 use uuid::Uuid;
 
-use crate::config::{Config, Mode, WS_URL};
+use crate::config::{AuthMode, Config, Mode, WS_URL};
 use crate::frames;
 use crate::session::ServerEvent;
 
@@ -49,6 +50,37 @@ pub struct VolcanoClient<S = MaybeTlsStream<TcpStream>> {
     pub connect_id: String,
 }
 
+fn handshake(config: &Config, connect_id: &str) -> Result<Request<()>, ClientError> {
+    config
+        .validate()
+        .map_err(|e| ClientError::Protocol(e.to_string()))?;
+    let mut request = WS_URL
+        .into_client_request()
+        .map_err(|e| ClientError::Protocol(format!("bad URL: {e}")))?;
+    let headers = request.headers_mut();
+    let header = |v: &str| {
+        v.parse::<HeaderValue>()
+            .map_err(|_| ClientError::Protocol("invalid credential header".into()))
+    };
+    let secret = |v: &str| {
+        let mut value = header(v)?;
+        value.set_sensitive(true);
+        Ok::<_, ClientError>(value)
+    };
+    match config.auth_mode() {
+        AuthMode::ApiKey => {
+            headers.insert("X-Api-Key", secret(&config.api_key)?);
+        }
+        AuthMode::Legacy => {
+            headers.insert("X-Api-App-Key", secret(&config.app_key)?);
+            headers.insert("X-Api-Access-Key", secret(&config.access_key)?);
+        }
+    }
+    headers.insert("X-Api-Resource-Id", header(&config.resource_id)?);
+    headers.insert("X-Api-Connect-Id", header(connect_id)?);
+    Ok(request)
+}
+
 impl VolcanoClient {
     /// Validate credentials and language pair without opening audio devices.
     pub async fn check(config: &Config) -> Result<(), ClientError> {
@@ -73,18 +105,7 @@ impl VolcanoClient {
         });
 
         let connect_id = Uuid::new_v4().to_string();
-        let mut request = WS_URL
-            .into_client_request()
-            .map_err(|e| ClientError::Protocol(format!("bad URL: {e}")))?;
-        let headers = request.headers_mut();
-        let header = |v: &str| {
-            v.parse()
-                .map_err(|_| ClientError::Protocol("invalid credential header".into()))
-        };
-        headers.insert("X-Api-App-Key", header(&config.app_key)?);
-        headers.insert("X-Api-Access-Key", header(&config.access_key)?);
-        headers.insert("X-Api-Resource-Id", header(&config.resource_id)?);
-        headers.insert("X-Api-Connect-Id", header(&connect_id)?);
+        let request = handshake(config, &connect_id)?;
 
         // Python uses max_size=1GB; the server can send large frames.
         let ws_config = WebSocketConfig::default()
@@ -217,6 +238,38 @@ impl<S: AsyncRead + AsyncWrite + Unpin> VolcanoClient<S> {
                 WsMessage::Pong(_) => return Ok(None),
                 _ => continue,
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn handshake_sends_only_selected_credentials_and_masks_debug_output() {
+        let mut c = Config {
+            api_key: "private-single".into(),
+            app_key: "private-app".into(),
+            access_key: "private-access".into(),
+            ..Config::default()
+        };
+        let api = handshake(&c, "test").unwrap();
+        assert_eq!(api.headers()["X-Api-Key"], "private-single");
+        assert!(!api.headers().contains_key("X-Api-App-Key"));
+        assert!(!api.headers().contains_key("X-Api-Access-Key"));
+        c.auth_mode = Some(AuthMode::Legacy);
+        let legacy = handshake(&c, "test").unwrap();
+        assert_eq!(legacy.headers()["X-Api-App-Key"], "private-app");
+        assert_eq!(legacy.headers()["X-Api-Access-Key"], "private-access");
+        assert!(!legacy.headers().contains_key("X-Api-Key"));
+        for request in [api, legacy] {
+            assert_eq!(
+                request.headers()["X-Api-Resource-Id"],
+                "volc.service_type.10053"
+            );
+            assert_eq!(request.headers()["X-Api-Connect-Id"], "test");
+            assert!(!format!("{request:?}").contains("private-"));
         }
     }
 }
