@@ -1,7 +1,6 @@
 package com.sakinijino.booth
 
 import android.app.AlertDialog
-import android.graphics.Color
 import android.graphics.Typeface
 import android.view.Gravity
 import android.view.View
@@ -16,6 +15,7 @@ private val languages = linkedMapOf(
 )
 
 internal class BoothScreen(private val host: MainActivity) : LinearLayout(host) {
+    private val ink = host.ink
     private val status = host.label("", 12)
     private val dot = View(host)
     private val overlayAction = host.headerButton(R.drawable.ui_panel, "开启浮动字幕", host::toggleOverlay)
@@ -33,9 +33,9 @@ internal class BoothScreen(private val host: MainActivity) : LinearLayout(host) 
         host.save(Booth.config.copy(mode = "s2t"))
     }
     private val volume = SeekBar(host)
-    private val percent = host.label("", 13, Ink.secondary)
+    private val percent = host.label("", 13, ink.secondary)
     private val sound = host.row()
-    private val hint = host.label("", 13, Ink.secondary)
+    private val hint = host.label("", 13, ink.secondary)
     private val launch = Action(host, "配置服务", R.drawable.ui_settings, 16, onClick = host::primaryAction)
     private val alert = host.label("", 13)
     private val transcript = TranscriptView(host)
@@ -45,7 +45,7 @@ internal class BoothScreen(private val host: MainActivity) : LinearLayout(host) 
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(Ink.base)
+        setBackgroundColor(ink.base)
         val screen = resources.configuration
         val split = screen.screenWidthDp >= 700 || screen.screenWidthDp >= 550 && screen.screenHeightDp < 500
         val compact = screen.screenHeightDp < 620
@@ -96,19 +96,19 @@ internal class BoothScreen(private val host: MainActivity) : LinearLayout(host) 
     }
 
     private fun controlCard() = host.column().apply {
-        card()
+        card(ink)
         paddingDp(14, 14)
         put(host.row().apply {
-            source.style(Ink.text)
-            target.style(Ink.text)
+            source.style(ink.text)
+            target.style(ink.text)
             swap.contentDescription = "交换语言"
-            swap.style(Ink.teal, Ink.soft, 24)
+            swap.style(ink.teal, ink.soft, 24)
             put(source, 0, 48, 1f)
             put(swap, 44, 44)
             put(target, 0, 48, 1f)
         })
         put(host.row().apply {
-            background = host.rounded(Ink.base, 13)
+            background = host.rounded(ink.base, 13)
             paddingDp(4)
             put(speech, 0, 42, 1f)
             put(captions, 0, 42, 1f)
@@ -117,9 +117,9 @@ internal class BoothScreen(private val host: MainActivity) : LinearLayout(host) 
             paddingDp(4, 0)
             put(ImageView(host).apply {
                 setImageResource(R.drawable.ui_sound)
-                setColorFilter(Ink.secondary)
+                setColorFilter(ink.secondary)
             }, 18, 18)
-            put(host.label("译音", 13, Ink.secondary).apply { paddingDp(6, 0) }, WRAP)
+            put(host.label("译音", 13, ink.secondary).apply { paddingDp(6, 0) }, WRAP)
             put(volume, 0, 48, 1f)
             put(percent.apply {
                 gravity = Gravity.END
@@ -180,7 +180,7 @@ internal class BoothScreen(private val host: MainActivity) : LinearLayout(host) 
         }
         if (status.text != label) {
             status.text = label
-            val fg = if (warning) Ink.danger else if (Booth.active) Ink.teal else Ink.secondary
+            val fg = if (warning) ink.danger else if (Booth.active) ink.teal else ink.secondary
             dot.background = host.rounded(fg, 6)
             status.setTextColor(fg)
         }
@@ -188,8 +188,8 @@ internal class BoothScreen(private val host: MainActivity) : LinearLayout(host) 
         alert.visible(note != null)
         if (note != null && alert.text != note) {
             alert.text = note
-            alert.background = host.rounded(if (error) Ink.blush else Ink.soft, 12)
-            alert.setTextColor(if (error) Ink.danger else Ink.teal)
+            alert.background = host.rounded(if (error) ink.blush else ink.soft, 12)
+            alert.setTextColor(if (error) ink.danger else ink.teal)
         }
         transcript.refresh()
     }
@@ -209,7 +209,7 @@ internal class BoothScreen(private val host: MainActivity) : LinearLayout(host) 
         overlayAction.tooltipText = overlayAction.contentDescription
         for (option in listOf(speech, captions)) {
             option.isSelected = (option == speech) == audio
-            if (option.isSelected) option.style(Ink.teal, Color.WHITE, 10, true) else option.style()
+            if (option.isSelected) option.style(ink.teal, ink.surface, 10, true) else option.style()
         }
         sound.visible(audio)
         hint.visible(!audio)
@@ -220,7 +220,7 @@ internal class BoothScreen(private val host: MainActivity) : LinearLayout(host) 
         }
         launch.available(phase != Phase.STOPPING)
         if (locked) {
-            launch.style(Ink.danger, Ink.blush)
+            launch.style(ink.danger, ink.blush)
             launch.update(when (phase) {
                 Phase.CHECKING -> "停止检测"
                 Phase.DEMO -> "停止演示"
@@ -228,7 +228,7 @@ internal class BoothScreen(private val host: MainActivity) : LinearLayout(host) 
                 else -> "停止翻译"
             }, R.drawable.ui_stop)
         } else {
-            launch.style(Color.WHITE, Ink.teal)
+            launch.style(ink.onTeal, ink.teal)
             if (c.ready) launch.update("开始翻译", R.drawable.ui_play)
             else launch.update("配置服务", R.drawable.ui_settings)
         }

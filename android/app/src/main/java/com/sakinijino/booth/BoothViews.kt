@@ -18,25 +18,14 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.roundToInt
 
-internal object Ink {
-    val base = 0xfff3f6f5.toInt()
-    val text = 0xff182d2a.toInt()
-    val secondary = 0xff546c67.toInt()
-    val line = 0xffdce8e4.toInt()
-    val soft = 0xffe7f5f0.toInt()
-    val teal = 0xff007961.toInt()
-    val danger = 0xffb54131.toInt()
-    val blush = 0xfffff0eb.toInt()
-}
-
 internal const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
 internal const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 internal fun Context.dip(n: Int) = (resources.displayMetrics.density * n).roundToInt()
-internal fun Context.rounded(color: Int, radius: Int, stroke: Boolean = false) =
+internal fun Context.rounded(color: Int, radius: Int, stroke: Int? = null) =
     GradientDrawable().apply {
         cornerRadius = dip(radius).toFloat()
         setColor(color)
-        if (stroke) setStroke(dip(1), Ink.line)
+        if (stroke != null) setStroke(dip(1), stroke)
     }
 
 internal fun View.paddingDp(horizontal: Int, vertical: Int = horizontal) {
@@ -52,13 +41,13 @@ internal fun LinearLayout.put(v: View, w: Int = MATCH, h: Int = WRAP, weight: Fl
 
 internal fun Context.row() = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
 internal fun Context.column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-internal fun LinearLayout.card() {
-    background = context.rounded(Color.WHITE, 18, true)
+internal fun LinearLayout.card(ink: Ink) {
+    background = context.rounded(ink.surface, 18, ink.line)
     elevation = context.dip(1).toFloat()
     clipToOutline = true
 }
 
-internal fun Context.label(value: String, size: Int, color: Int = Ink.text, bold: Boolean = false) =
+internal fun MainActivity.label(value: String, size: Int, color: Int = ink.text, bold: Boolean = false) =
     TextView(this).apply {
         text = value
         textSize = size.toFloat()
@@ -70,32 +59,33 @@ internal fun Context.label(value: String, size: Int, color: Int = Ink.text, bold
 
 internal fun View.visible(show: Boolean) { visibility = if (show) View.VISIBLE else View.GONE }
 
-internal fun Context.headerButton(icon: Int, label: String, onClick: () -> Unit) = ImageButton(this).apply {
+internal fun MainActivity.headerButton(icon: Int, label: String, onClick: () -> Unit) = ImageButton(this).apply {
     setImageResource(icon)
     scaleType = ImageView.ScaleType.CENTER
     setPadding(0, 0, 0, 0)
     contentDescription = label
     tooltipText = label
     val selected = intArrayOf(android.R.attr.state_selected)
-    imageTintList = ColorStateList(arrayOf(selected, intArrayOf()), intArrayOf(Ink.teal, Ink.text))
+    imageTintList = ColorStateList(arrayOf(selected, intArrayOf()), intArrayOf(ink.teal, ink.text))
     val surface = StateListDrawable().apply {
-        addState(selected, InsetDrawable(context.rounded(Ink.soft, 20), context.dip(4)))
+        addState(selected, InsetDrawable(context.rounded(ink.soft, 20), context.dip(4)))
         addState(intArrayOf(), context.rounded(Color.TRANSPARENT, 24))
     }
-    background = RippleDrawable(ColorStateList.valueOf(0x20182d2a), surface, context.rounded(Color.WHITE, 24))
+    background = RippleDrawable(ColorStateList.valueOf(ink.ripple), surface, context.rounded(Color.WHITE, 24))
     setOnClickListener { onClick() }
 }
 
 internal class Action(
-    context: Context,
+    host: MainActivity,
     title: String,
     icon: Int = 0,
     size: Int = 14,
     endIcon: Boolean = false,
     onClick: () -> Unit,
-) : LinearLayout(context) {
-    private val glyph = ImageView(context)
-    private val caption = context.label(title, size, bold = true)
+) : LinearLayout(host) {
+    private val ink = host.ink
+    private val glyph = ImageView(host)
+    private val caption = host.label(title, size, bold = true)
     private var currentIcon = 0
 
     init {
@@ -136,12 +126,12 @@ internal class Action(
         glyph.visible(icon != 0)
     }
 
-    fun style(fg: Int = Ink.secondary, bg: Int = Color.TRANSPARENT, radius: Int = 12, border: Boolean = false) {
+    fun style(fg: Int = ink.secondary, bg: Int = Color.TRANSPARENT, radius: Int = 12, border: Boolean = false) {
         glyph.setColorFilter(fg)
         caption.setTextColor(fg)
         background = RippleDrawable(
-            ColorStateList.valueOf(0x25008870),
-            context.rounded(bg, radius, border),
+            ColorStateList.valueOf(ink.ripple),
+            context.rounded(bg, radius, if (border) ink.line else null),
             context.rounded(Color.WHITE, radius),
         )
     }

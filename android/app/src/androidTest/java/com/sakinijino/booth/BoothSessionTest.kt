@@ -39,19 +39,19 @@ class BoothSessionTest {
         }
     }
 
-    @Test fun gearOpensSettingsMenuAndUpdatePanelSurvivesRecreation() {
-        fun find(title: String): View {
-            fun search(view: View): View? {
-                if (!view.isShown) return null
-                if (view.contentDescription?.toString()?.substringBefore('，') == title) return view
-                if (view is ViewGroup) {
-                    for (i in 0 until view.childCount) search(view.getChildAt(i))?.let { return it }
-                }
-                return null
+    private fun find(title: String): View {
+        fun search(view: View): View? {
+            if (!view.isShown) return null
+            if (view.contentDescription?.toString()?.substringBefore('，') == title) return view
+            if (view is ViewGroup) {
+                for (i in 0 until view.childCount) search(view.getChildAt(i))?.let { return it }
             }
-            return checkNotNull(WindowInspector.getGlobalWindowViews().firstNotNullOfOrNull(::search)) { title }
+            return null
         }
+        return checkNotNull(WindowInspector.getGlobalWindowViews().firstNotNullOfOrNull(::search)) { title }
+    }
 
+    @Test fun gearOpensSettingsMenuAndUpdatePanelSurvivesRecreation() {
         androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             instrumentation.waitForIdleSync()
             onMain {
@@ -70,6 +70,7 @@ class BoothSessionTest {
             }
             instrumentation.waitForIdleSync()
             onMain {
+                assertTrue(find("外观").isEnabled)
                 assertTrue(find("翻译服务设置").isEnabled)
                 assertTrue(find("检测系统音频").isEnabled)
                 assertTrue(find("版本与更新").performClick())
@@ -79,6 +80,40 @@ class BoothSessionTest {
             scenario.recreate()
             instrumentation.waitForIdleSync()
             onMain { assertTrue(find("完成").performClick()) }
+        }
+    }
+
+    @Test fun appearancePersistsAcrossRecreationDuringAnAudioSession() {
+        assumeTrue(onMain { !Booth.active && Booth.entries.isEmpty() && !Booth.overlayVisible })
+        val original = Appearance.load(app)
+        try {
+            Appearance.LIGHT.save(app)
+            androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity {
+                    assertEquals(Ink.LIGHT, it.ink)
+                    Booth.beginCheck()
+                }
+                val hadOverlay = onMain { Booth.overlayVisible }
+                Appearance.DARK.save(app)
+                scenario.recreate()
+                scenario.onActivity {
+                    assertEquals(Appearance.DARK, it.appearance)
+                    assertEquals(Ink.DARK, it.ink)
+                    assertEquals(Phase.CHECKING, Booth.phase)
+                    assertEquals(hadOverlay, Booth.overlayVisible)
+                    assertTrue(find("设置").performClick())
+                }
+                instrumentation.waitForIdleSync()
+                onMain {
+                    assertFalse(find("翻译服务设置").isEnabled)
+                    assertTrue(find("外观").isEnabled)
+                    assertEquals("外观，深色", find("外观").contentDescription)
+                }
+                instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            }
+        } finally {
+            original.save(app)
+            onMain { if (Booth.phase == Phase.CHECKING) Booth.end(null) }
         }
     }
 

@@ -17,9 +17,10 @@ import androidx.core.content.FileProvider
 class UpdateProvider : FileProvider()
 
 internal class UpdateDialog(private val host: MainActivity, private val updates: AppUpdates) {
+    private val ink = host.ink
     private val dialog = Dialog(host)
     private val status = host.label("", 15)
-    private val detail = host.label("", 14, Ink.secondary)
+    private val detail = host.label("", 14, ink.secondary)
     private val progress = ProgressBar(host, null, android.R.attr.progressBarStyleHorizontal)
     private val check = Action(host, "立即检查", onClick = updates::checkNow)
     private var installAfterDownload = false
@@ -34,33 +35,33 @@ internal class UpdateDialog(private val host: MainActivity, private val updates:
     fun show(onDismiss: () -> Unit) {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val body = host.column().apply {
-            background = host.rounded(Color.WHITE, 24)
+            background = host.rounded(ink.surface, 24)
             paddingDp(24, 20)
             put(host.label("Booth  ${updates.current}", 23, bold = true))
             status.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             put(status, top = 14)
             put(detail, top = 6)
             put(progress, MATCH, 12, top = 8)
-            install.style(Color.WHITE, Ink.teal)
+            install.style(ink.onTeal, ink.teal)
             put(install, MATCH, 48, top = 14)
-            put(View(host).apply { setBackgroundColor(Ink.line) }, MATCH, 1, top = 20)
+            put(View(host).apply { setBackgroundColor(ink.line) }, MATCH, 1, top = 20)
             put(Switch(host).apply {
                 text = "自动检查更新"
                 textSize = 16f
-                setTextColor(Ink.text)
+                setTextColor(ink.text)
                 isChecked = updates.automatic
                 setOnCheckedChangeListener { _, value -> updates.setAutomatic(value) }
             }, MATCH, 48, top = 8)
-            put(host.label("打开 Booth 时每天检查一次。有新版会在设置旁显示红点，安装前需你确认。", 14, Ink.secondary))
-            check.style(Ink.teal, Ink.soft)
+            put(host.label("打开 Booth 时每天检查一次。有新版会在设置旁显示红点，安装前需你确认。", 14, ink.secondary))
+            check.style(ink.teal, ink.soft)
             put(check, MATCH, 48, top = 18)
             put(host.row().apply {
                 put(Action(host, "浏览器下载 APK ↗") {
                     runCatching {
                         host.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$RELEASES/latest")))
                     }.onFailure { host.notifyUser("请用浏览器打开 $RELEASES/latest") }
-                }.apply { style(Ink.teal); gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL }, 0, 48, 1f)
-                put(Action(host, "完成") { dismiss() }.apply { style(Ink.teal) }, 60, 48)
+                }.apply { style(ink.teal); gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL }, 0, 48, 1f)
+                put(Action(host, "完成") { dismiss() }.apply { style(ink.teal) }, 60, 48)
             }, top = 6)
         }
         dialog.setContentView(ScrollView(host).apply { addView(body) })
@@ -101,7 +102,7 @@ internal class UpdateDialog(private val host: MainActivity, private val updates:
             else -> "上次检查  " + DateUtils.formatDateTime(host, last, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME)
         }
         detail.visible(detail.text.isNotEmpty())
-        detail.setTextColor(if (updates.error == null) Ink.secondary else Ink.danger)
+        detail.setTextColor(if (updates.error == null) ink.secondary else ink.danger)
         progress.visible(updates.busy)
         progress.isIndeterminate = percent == null || percent == 100
         progress.progress = percent ?: 0

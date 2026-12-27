@@ -11,8 +11,9 @@ import android.widget.PopupWindow
 import android.widget.ScrollView
 
 internal class SettingsMenu(private val host: MainActivity) : FrameLayout(host) {
+    private val ink = host.ink
     private val gear = host.headerButton(R.drawable.ui_gear, "设置", ::openMenu)
-    private fun badge() = View(host).apply { background = host.rounded(0xffba1a1a.toInt(), 4) }
+    private fun badge() = View(host).apply { background = host.rounded(ink.badge, 4) }
     private val indicator = badge()
     private var popup: PopupWindow? = null
     private var updateRow: View? = null
@@ -42,7 +43,7 @@ internal class SettingsMenu(private val host: MainActivity) : FrameLayout(host) 
             contentDescription = title
             minimumHeight = host.dip(48)
             paddingDp(16, 8)
-            background = RippleDrawable(ColorStateList.valueOf(0x18182d2a), null, host.rounded(Color.WHITE, 8))
+            background = RippleDrawable(ColorStateList.valueOf(ink.ripple), null, host.rounded(Color.WHITE, 8))
             setOnClickListener {
                 popup?.dismiss()
                 action()
@@ -51,15 +52,20 @@ internal class SettingsMenu(private val host: MainActivity) : FrameLayout(host) 
             if (!enabled) alpha = .45f
             put(ImageView(host).apply {
                 setImageResource(icon)
-                setColorFilter(Ink.secondary)
+                setColorFilter(ink.secondary)
                 if (icon == R.drawable.ui_arrow) rotation = 180f
             }, 22, 22)
             put(host.label(title, 14).apply { paddingDp(12, 0) }, 0, WRAP, 1f)
             items.put(this)
         }
 
+        val symbol = if (ink == Ink.DARK) R.drawable.ui_moon else R.drawable.ui_sun
+        item("外观", symbol, true, host::chooseAppearance).apply {
+            contentDescription = "外观，${host.appearance.label}"
+            put(host.label(host.appearance.label, 14, ink.secondary), WRAP)
+        }
+        items.put(View(host).apply { setBackgroundColor(ink.line) }, MATCH, 1)
         item("翻译服务设置", R.drawable.ui_settings, !Booth.active, host::openSettings)
-        items.put(View(host).apply { setBackgroundColor(Ink.line) }, MATCH, 1)
         item("检测系统音频", R.drawable.ui_audio, !Booth.active, host::checkAudio)
         updateRow = item("版本与更新", R.drawable.ui_arrow, true, host::openUpdates).apply {
             menuBadge = badge().also { put(it, 7, 7) }
@@ -69,7 +75,7 @@ internal class SettingsMenu(private val host: MainActivity) : FrameLayout(host) 
         val screen = resources.configuration
         val width = minOf((206 * screen.fontScale.coerceAtLeast(1f)).toInt(), screen.screenWidthDp - 32)
         popup = PopupWindow(ScrollView(host).apply { addView(items) }, host.dip(width), WRAP, true).apply {
-            setBackgroundDrawable(host.rounded(Color.WHITE, 18))
+            setBackgroundDrawable(host.rounded(ink.surface, 18))
             elevation = host.dip(6).toFloat()
             isOutsideTouchable = true
             setOnDismissListener {

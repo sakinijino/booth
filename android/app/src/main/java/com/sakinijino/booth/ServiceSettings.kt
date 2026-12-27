@@ -15,6 +15,7 @@ import android.widget.EditText
 import android.widget.ScrollView
 
 internal class ServiceSettings(private val host: MainActivity) {
+    private val ink = host.ink
     private val config = Booth.config
     private val dialog = Dialog(host)
     private val info = host.label("", 13)
@@ -54,7 +55,7 @@ internal class ServiceSettings(private val host: MainActivity) {
     fun show(onDismiss: () -> Unit) {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val body = host.column().apply {
-            background = host.rounded(Color.WHITE, 20)
+            background = host.rounded(ink.surface, 20)
             paddingDp(22, 20)
             put(host.row().apply {
                 put(host.label("翻译服务设置", 20, bold = true), 0, WRAP, 1f)
@@ -62,7 +63,7 @@ internal class ServiceSettings(private val host: MainActivity) {
                     contentDescription = "关闭设置"
                 }, 44, 44)
             })
-            put(host.label("在火山引擎开通 AST 同声传译服务后，填入应用凭据。密钥保存在此设备上。", 14, Ink.secondary), top = 7)
+            put(host.label("在火山引擎开通 AST 同声传译服务后，填入应用凭据。密钥保存在此设备上。", 14, ink.secondary), top = 7)
             fun android.widget.LinearLayout.row(title: String, input: EditText) {
                 put(host.label(title, 14, bold = true).apply { labelFor = input.id }, top = 16)
                 put(input, MATCH, 49, top = 6)
@@ -72,7 +73,7 @@ internal class ServiceSettings(private val host: MainActivity) {
             legacy.row("Access Key", access)
             put(single)
             put(legacy)
-            switchMode.style(Ink.teal)
+            switchMode.style(ink.teal)
             put(switchMode, MATCH, 44)
             selectMode(singleKey)
             row("Resource ID", resource)
@@ -80,23 +81,23 @@ internal class ServiceSettings(private val host: MainActivity) {
                 val expand = termPanel.visibility != View.VISIBLE
                 termPanel.visible(expand)
                 if (expand) terms.requestFocus()
-            }.apply { style(Ink.teal) }, MATCH, 44)
+            }.apply { style(ink.teal) }, MATCH, 44)
             put(termPanel.apply {
                 visible(false)
-                put(host.label("每行填写一个热词或「原词 = 译文」，最多 ${AstProtocol.MAX_TERMS} 条。仅在英译中时发送给火山引擎（含测试连接），不保证每次生效。", 13, Ink.secondary).apply {
+                put(host.label("每行填写一个热词或「原词 = 译文」，最多 ${AstProtocol.MAX_TERMS} 条。仅在英译中时发送给火山引擎（含测试连接），不保证每次生效。", 13, ink.secondary).apply {
                     labelFor = terms.id
                 })
                 put(terms, MATCH, 118, top = 6)
             })
-            put(host.label("测试连接不会采集声音。实时翻译会向火山引擎发送播放音频，可能产生服务费用。", 13, Ink.secondary).apply {
+            put(host.label("测试连接不会采集声音。实时翻译会向火山引擎发送播放音频，可能产生服务费用。", 13, ink.secondary).apply {
                 paddingDp(12, 12)
-                background = host.rounded(Ink.base, 12)
+                background = host.rounded(ink.base, 12)
             }, top = 18)
             info.visible(false)
             info.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             put(info, top = 10)
-            test.style(Ink.teal, Color.WHITE, 12, true)
-            save.style(Color.WHITE, Ink.teal)
+            test.style(ink.teal, ink.surface, 12, true)
+            save.style(ink.onTeal, ink.teal)
             put(host.row().apply {
                 put(test, 0, 48, 1f)
                 put(View(host), 10)
@@ -128,9 +129,9 @@ internal class ServiceSettings(private val host: MainActivity) {
             if (secret) EditorInfo.IME_ACTION_NEXT else EditorInfo.IME_ACTION_DONE
         setSingleLine()
         textSize = 15f
-        setTextColor(Ink.text)
-        setHintTextColor(Ink.secondary)
-        background = host.rounded(Color.WHITE, 11, true)
+        setTextColor(ink.text)
+        setHintTextColor(ink.secondary)
+        background = host.rounded(ink.surface, 11, ink.line)
         paddingDp(12, 0)
         hint = if (saved) "已保存，留空保持不变" else "输入 $name"
         addTextChangedListener(object : TextWatcher {
@@ -142,7 +143,7 @@ internal class ServiceSettings(private val host: MainActivity) {
 
     private fun message(value: String, success: Boolean) {
         info.text = value
-        info.setTextColor(if (success) Ink.teal else Ink.danger)
+        info.setTextColor(if (success) ink.teal else ink.danger)
         info.visible(true)
     }
 

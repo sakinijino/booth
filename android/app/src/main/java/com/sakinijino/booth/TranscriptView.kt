@@ -2,7 +2,6 @@ package com.sakinijino.booth
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
@@ -21,16 +20,17 @@ import android.widget.ScrollView
 import java.util.Locale
 
 internal class TranscriptView(private val host: MainActivity) : LinearLayout(host) {
+    private val ink = host.ink
     private val heading = host.label("实时字幕", 16, bold = true)
-    private val count = host.label("", 12, Ink.secondary)
+    private val count = host.label("", 12, ink.secondary)
     private val export = Action(host, "导出", R.drawable.ui_download, 13, onClick = host::export)
     private val more = Action(host, "", R.drawable.ui_more) { options() }
     private val prompt = host.label("", 20, bold = true)
-    private val message = host.label("", 14, Ink.secondary)
+    private val message = host.label("", 14, ink.secondary)
     private val demo = Action(host, "体验离线字幕", R.drawable.ui_play, onClick = host::demo)
-    private val privacy = host.label("无需密钥 · 不采集声音", 12, Ink.secondary)
+    private val privacy = host.label("无需密钥 · 不采集声音", 12, ink.secondary)
     private val empty = ScrollView(host)
-    private val rows = CaptionAdapter()
+    private val rows = CaptionAdapter(host)
     private val list = ListView(host)
     private val latest = Action(host, "回到最新", R.drawable.ui_arrow, 13) { bottom() }
     private var following = true
@@ -38,7 +38,7 @@ internal class TranscriptView(private val host: MainActivity) : LinearLayout(hos
 
     init {
         orientation = VERTICAL
-        card()
+        card(ink)
         put(host.row().apply {
             setPadding(host.dip(18), 0, host.dip(5), 0)
             put(heading, WRAP)
@@ -48,12 +48,12 @@ internal class TranscriptView(private val host: MainActivity) : LinearLayout(hos
             more.contentDescription = "字幕选项"
             put(more, 44, 44)
         }, MATCH, 55)
-        put(View(host).apply { setBackgroundColor(Ink.line) }, MATCH, 1)
+        put(View(host).apply { setBackgroundColor(ink.line) }, MATCH, 1)
         empty.isFillViewport = true
         empty.addView(emptyContent())
         list.apply {
             adapter = rows
-            divider = ColorDrawable(Ink.line)
+            divider = ColorDrawable(ink.line)
             dividerHeight = host.dip(1)
             paddingDp(16, 0)
             setOnScrollListener(object : AbsListView.OnScrollListener {
@@ -71,7 +71,7 @@ internal class TranscriptView(private val host: MainActivity) : LinearLayout(hos
             })
         }
         latest.apply {
-            style(Ink.teal, Color.WHITE, 22, true)
+            style(ink.teal, ink.surface, 22, true)
             elevation = host.dip(3).toFloat()
             visible(false)
         }
@@ -86,7 +86,7 @@ internal class TranscriptView(private val host: MainActivity) : LinearLayout(hos
     private fun emptyContent() = host.column().apply {
         gravity = Gravity.CENTER
         paddingDp(22, 16)
-        put(Wave(host), MATCH, 70)
+        put(Wave(host, ink), MATCH, 70)
         prompt.gravity = Gravity.CENTER
         put(prompt, top = 17)
         message.apply {
@@ -94,7 +94,7 @@ internal class TranscriptView(private val host: MainActivity) : LinearLayout(hos
             setLineSpacing(0f, 1.3f)
         }
         put(message, top = 9)
-        demo.style(Ink.teal, Color.WHITE, 13, true)
+        demo.style(ink.teal, ink.surface, 13, true)
         put(demo, 176, 48, top = 22)
         privacy.gravity = Gravity.CENTER
         put(privacy, top = 10)
@@ -164,7 +164,7 @@ internal class TranscriptView(private val host: MainActivity) : LinearLayout(hos
 }
 
 // Keep the count stable between notifications even while the activity is stopped.
-private class CaptionAdapter : BaseAdapter() {
+private class CaptionAdapter(private val host: MainActivity) : BaseAdapter() {
     private var size = 0
     fun update(count: Int) {
         size = count
@@ -178,16 +178,17 @@ private class CaptionAdapter : BaseAdapter() {
     override fun isEnabled(position: Int) = false
 
     override fun getView(position: Int, recycled: View?, parent: ViewGroup): View {
-        val row = recycled as? CaptionRow ?: CaptionRow(parent.context)
+        val row = recycled as? CaptionRow ?: CaptionRow(host)
         getItem(position)?.let { row.bind(it) }
         return row
     }
 }
 
-private class CaptionRow(context: Context) : LinearLayout(context) {
-    private val time = context.label("", 11, Ink.secondary)
-    private val source = context.label("", 14, Ink.secondary)
-    private val translation = context.label("", 18, bold = true)
+private class CaptionRow(host: MainActivity) : LinearLayout(host) {
+    private val ink = host.ink
+    private val time = host.label("", 11, ink.secondary)
+    private val source = host.label("", 14, ink.secondary)
+    private val translation = host.label("", 18, bold = true)
 
     init {
         paddingDp(0, 16)
@@ -207,21 +208,23 @@ private class CaptionRow(context: Context) : LinearLayout(context) {
         val original = Booth.config.showSource && item.source.isNotBlank()
         source.visible(original)
         source.text = item.source
-        source.setTextColor(if (item.sourceFinal) Ink.secondary else Ink.teal)
+        source.setTextColor(if (item.sourceFinal) ink.secondary else ink.teal)
         translation.visible(!original || item.translation.isNotBlank())
         translation.setPadding(0, if (original) context.dip(6) else 0, 0, 0)
         translation.text = item.translation.ifBlank { "正在翻译…" }
-        translation.setTextColor(if (item.translationFinal) Ink.text else Ink.teal)
+        translation.setTextColor(if (item.translationFinal) ink.text else ink.teal)
     }
 }
 
-private class Wave(context: Context) : View(context) {
+private class Wave(context: Context, private val ink: Ink) : View(context) {
     private val bars = intArrayOf(4,6,11,7,16,24,11,18,38,55,34,20,43,70,44,23,15,31,49,35,17,24,12,8,14,6,4)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
 
     private var gradient: LinearGradient? = null
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        gradient = LinearGradient(0f, 0f, 0f, h.toFloat(), 0xff27c6a6.toInt(), 0xff058976.toInt(), Shader.TileMode.CLAMP)
+        val top = if (ink == Ink.DARK) ink.teal else 0xff27c6a6.toInt()
+        val bottom = if (ink == Ink.DARK) 0xff28b49a.toInt() else 0xff058976.toInt()
+        gradient = LinearGradient(0f, 0f, 0f, h.toFloat(), top, bottom, Shader.TileMode.CLAMP)
     }
 
     override fun onDraw(canvas: Canvas) {

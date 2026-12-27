@@ -27,10 +27,13 @@ import kotlin.concurrent.thread
 
 @Suppress("DEPRECATION")
 class MainActivity : Activity() {
+    internal val appearance by lazy { Appearance.load(this) }
+    internal val ink by lazy { appearance.palette(resources.configuration.uiMode) }
     private lateinit var screen: BoothScreen
     private var unsubscribe: (() -> Unit)? = null
     private var waitingForOverlay = false
     private var serviceSettings: ServiceSettings? = null
+    private var appearanceDialog: AlertDialog? = null
     private val updates get() = (application as BoothApplication).updates
     private var updateDialog: UpdateDialog? = null
     private var unsubscribeUpdates: (() -> Unit)? = null
@@ -38,6 +41,7 @@ class MainActivity : Activity() {
         private set
 
     override fun onCreate(state: Bundle?) {
+        setTheme(ink.style)
         super.onCreate(state)
         waitingForOverlay = state?.getBoolean("overlay") == true
         demoHistory = state?.getBoolean("demo") == true
@@ -46,20 +50,20 @@ class MainActivity : Activity() {
         if (state?.getBoolean("updates") == true) openUpdates()
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false)
-            window.insetsController?.setSystemBarsAppearance(
-                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
-                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
-            )
+            val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (ink == Ink.LIGHT) mask else 0, mask)
             screen.setOnApplyWindowInsetsListener { v, insets ->
                 val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                 v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
                 insets
             }
         } else {
-            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
-                View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            window.statusBarColor = ink.base
+            window.navigationBarColor = ink.base
+            window.decorView.systemUiVisibility = if (ink == Ink.LIGHT) {
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            } else 0
         }
     }
 
@@ -147,6 +151,23 @@ class MainActivity : Activity() {
         }
     }
 
+    internal fun chooseAppearance() {
+        val options = Appearance.entries
+        appearanceDialog = AlertDialog.Builder(this)
+            .setTitle("外观")
+            .setSingleChoiceItems(options.map { it.label }.toTypedArray(), options.indexOf(appearance)) { dialog, index ->
+                dialog.dismiss()
+                val choice = options[index]
+                if (choice != appearance) {
+                    choice.save(this)
+                    recreate()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .setOnDismissListener { appearanceDialog = null }
+            .show()
+    }
+
     internal fun openUpdates() {
         if (updateDialog == null) {
             updateDialog = UpdateDialog(this, updates).also { it.show { updateDialog = null } }
@@ -154,6 +175,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        appearanceDialog?.dismiss()
         updateDialog?.dismiss()
         serviceSettings?.dismiss()
         super.onDestroy()

@@ -17,7 +17,7 @@
 
 <p>
   <img src="docs/android/home.png" width="31%" alt="Android 上选择翻译方向和模式">
-  <img src="docs/android/transcript.png" width="31%" alt="Android 上回看双语字幕">
+  <img src="docs/android/transcript.png" width="31%" alt="Android 深色模式下回看双语字幕">
   <img src="docs/android/overlay.png" width="31%" alt="悬浮在其他应用上方的字幕">
 </p>
 
@@ -42,6 +42,7 @@
 
 | 想做什么 | 操作 |
 | --- | --- |
+| 切换 Android 外观 | 点右上角齿轮 → **外观**，选 **跟随系统**（默认）、**浅色** 或 **深色**。切换不会中断翻译，浮动字幕始终使用半透明深色底。 |
 | 只看中文 | 关闭 **显示原文**，导出时也只保留译文。 |
 | 边看边听 | 调整译音音量。Mac 的语音同传默认静音原声，可勾选 **保留原声**。Android 会同时播放原声和译音。 |
 | 调整浮窗 | 拖动浮窗移动位置。Mac 可缩放窗口，Android 点 **Aa** 调整字号。 |

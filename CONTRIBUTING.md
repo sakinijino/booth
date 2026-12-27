@@ -52,13 +52,13 @@ cargo build --locked --release -p booth-cli
 
 ## 发布新版本
 
-从已测试的 `main` 提交推送一个新的稳定版标签即可。以下以 2.0.3 为例。
+从已测试的 `main` 提交推送一个新的稳定版标签即可。以下以 2.0.4 为例。
 
 ```bash
 git switch main
 git pull --ff-only
-git tag v2.0.3
-git push origin v2.0.3
+git tag v2.0.4
+git push origin v2.0.4
 ```
 
 [Release 工作流](https://github.com/sakinijino/booth/actions/workflows/release.yml)会从标签读取版本号，构建并签名 Android APK。每次正式发布都包含 APK、Apple 芯片 Mac 的 DMG 和 `SHA256SUMS.txt`。请保留文件名，确保首页和应用内下载链接始终可用。
