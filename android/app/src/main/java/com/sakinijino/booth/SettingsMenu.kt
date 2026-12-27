@@ -6,18 +6,12 @@ import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
-import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.PopupWindow
 import android.widget.ScrollView
 
 internal class SettingsMenu(private val host: MainActivity) : FrameLayout(host) {
-    private val gear = ImageButton(host).apply {
-        setImageResource(R.drawable.ui_gear)
-        scaleType = ImageView.ScaleType.CENTER
-        background = RippleDrawable(ColorStateList.valueOf(0x20182d2a), null, host.rounded(Color.WHITE, 24))
-        setOnClickListener { openMenu() }
-    }
+    private val gear = host.headerButton(R.drawable.ui_gear, "设置", ::openMenu)
     private fun badge() = View(host).apply { background = host.rounded(0xffba1a1a.toInt(), 4) }
     private val indicator = badge()
     private var popup: PopupWindow? = null

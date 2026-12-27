@@ -56,7 +56,16 @@ class BoothSessionTest {
             instrumentation.waitForIdleSync()
             onMain {
                 val gear = find("设置")
+                val captions = find(if (Booth.overlayVisible) "关闭浮动字幕" else "开启浮动字幕")
                 assertTrue(gear.width >= (48 * app.resources.displayMetrics.density).toInt())
+                assertEquals(gear.width, captions.width)
+                assertEquals(gear.height, captions.height)
+                assertEquals(Booth.overlayVisible, captions.isSelected)
+                assertEquals(captions.contentDescription, captions.tooltipText)
+                val gearPosition = IntArray(2).also(gear::getLocationInWindow)
+                val captionsPosition = IntArray(2).also(captions::getLocationInWindow)
+                assertEquals(gearPosition[1], captionsPosition[1])
+                assertEquals(gearPosition[0], captionsPosition[0] + captions.width)
                 assertTrue(gear.performClick())
             }
             instrumentation.waitForIdleSync()

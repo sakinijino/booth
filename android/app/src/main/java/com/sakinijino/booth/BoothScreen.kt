@@ -18,7 +18,7 @@ private val languages = linkedMapOf(
 internal class BoothScreen(private val host: MainActivity) : LinearLayout(host) {
     private val status = host.label("", 12)
     private val dot = View(host)
-    private val overlayAction = Action(host, "浮动字幕", R.drawable.ui_panel, 13, onClick = host::toggleOverlay)
+    private val overlayAction = host.headerButton(R.drawable.ui_panel, "开启浮动字幕", host::toggleOverlay)
     val settings = SettingsMenu(host)
     private val source = Action(host, "英语", R.drawable.ui_down, 18, true) { chooseLanguage(true) }
     private val target = Action(host, "中文", R.drawable.ui_down, 18, true) { chooseLanguage(false) }
@@ -91,11 +91,7 @@ internal class BoothScreen(private val host: MainActivity) : LinearLayout(host) 
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }, 0, WRAP, 1f)
-        if (resources.configuration.screenWidthDp < 365 || resources.configuration.fontScale > 1.15f) {
-            overlayAction.update("")
-            overlayAction.getChildAt(1).visible(false)
-            put(overlayAction, 48, 48)
-        } else put(overlayAction, 102, 48)
+        put(overlayAction, 48, 48)
         put(settings, 48, 48)
     }
 
@@ -209,7 +205,8 @@ internal class BoothScreen(private val host: MainActivity) : LinearLayout(host) 
         target.contentDescription = "译文语言，${target.contentDescription}"
         listOf(source, target, swap, captions, speech).forEach { it.available(!locked, false) }
         overlayAction.isSelected = Booth.overlayVisible
-        if (overlayAction.isSelected) overlayAction.style(Ink.teal, Ink.soft) else overlayAction.style()
+        overlayAction.contentDescription = if (Booth.overlayVisible) "关闭浮动字幕" else "开启浮动字幕"
+        overlayAction.tooltipText = overlayAction.contentDescription
         for (option in listOf(speech, captions)) {
             option.isSelected = (option == speech) == audio
             if (option.isSelected) option.style(Ink.teal, Color.WHITE, 10, true) else option.style()

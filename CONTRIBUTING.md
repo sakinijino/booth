@@ -52,16 +52,18 @@ cargo build --locked --release -p booth-cli
 
 ## 发布新版本
 
-从已测试的 `main` 提交推送一个新的稳定版标签即可。以下以 2.0.2 为例。
+从已测试的 `main` 提交推送一个新的稳定版标签即可。以下以 2.0.3 为例。
 
 ```bash
 git switch main
 git pull --ff-only
-git tag v2.0.2
-git push origin v2.0.2
+git tag v2.0.3
+git push origin v2.0.3
 ```
 
-[Release 工作流](https://github.com/sakinijino/booth/actions/workflows/release.yml)会从标签读取版本号，分别构建 Apple 芯片 Mac 的 DMG 和 Android APK。两个安装包验证通过后才创建 GitHub Release，附带 `SHA256SUMS.txt`。保留相同的文件名，确保首页下载链接始终可用。Mac 版使用本地签名，未经 Apple 公证。
+[Release 工作流](https://github.com/sakinijino/booth/actions/workflows/release.yml)会从标签读取版本号，构建并签名 Android APK。每次正式发布都包含 APK、Apple 芯片 Mac 的 DMG 和 `SHA256SUMS.txt`。请保留文件名，确保首页和应用内下载链接始终可用。
+
+只改 Android 时，更新 `android/app/build.gradle.kts` 的默认版本即可，保留桌面端的版本号。工作流会[对比上一个正式版](.github/reuse-macos.sh)。如果变动仅限 Android、相关说明和发布流程，就在 Linux 上下载并校验上一版 DMG，跳过 Mac 构建。发布页标出 DMG 的实际版本。修改 Rust、桌面界面、共享协议、回放样本等内容，或无法确认上一版来源时，会重新构建 Mac 版。校验值不符会停止发布。
 
 - 标签格式为 `v主版本.次版本.修订号`，三个数字都不带前导零。次版本和修订号各不超过 999。Android 的 `versionCode` 由主版本 × 1,000,000 + 次版本 × 1,000 + 修订号生成。请始终递增版本号。
 - Android 版从 GitHub 最新正式发布读取唯一的 `Booth-Android.apk`。请保留此文件名、版本号规则和原签名。发布后可用旧版验证齿轮红点、下载校验与系统安装确认。

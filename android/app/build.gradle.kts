@@ -52,8 +52,8 @@ android {
         applicationId = "com.sakinijino.booth"
         minSdk = 29
         targetSdk = 37
-        versionCode = providers.gradleProperty("boothVersionCode").getOrElse("2000002").toInt()
-        versionName = providers.gradleProperty("boothVersionName").getOrElse("2.0.2")
+        versionCode = providers.gradleProperty("boothVersionCode").getOrElse("2000003").toInt()
+        versionName = providers.gradleProperty("boothVersionName").getOrElse("2.0.3")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {

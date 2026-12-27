@@ -5,11 +5,14 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -66,6 +69,22 @@ internal fun Context.label(value: String, size: Int, color: Int = Ink.text, bold
     }
 
 internal fun View.visible(show: Boolean) { visibility = if (show) View.VISIBLE else View.GONE }
+
+internal fun Context.headerButton(icon: Int, label: String, onClick: () -> Unit) = ImageButton(this).apply {
+    setImageResource(icon)
+    scaleType = ImageView.ScaleType.CENTER
+    setPadding(0, 0, 0, 0)
+    contentDescription = label
+    tooltipText = label
+    val selected = intArrayOf(android.R.attr.state_selected)
+    imageTintList = ColorStateList(arrayOf(selected, intArrayOf()), intArrayOf(Ink.teal, Ink.text))
+    val surface = StateListDrawable().apply {
+        addState(selected, InsetDrawable(context.rounded(Ink.soft, 20), context.dip(4)))
+        addState(intArrayOf(), context.rounded(Color.TRANSPARENT, 24))
+    }
+    background = RippleDrawable(ColorStateList.valueOf(0x20182d2a), surface, context.rounded(Color.WHITE, 24))
+    setOnClickListener { onClick() }
+}
 
 internal class Action(
     context: Context,
