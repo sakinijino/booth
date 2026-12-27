@@ -5,12 +5,10 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-bytes = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# cidre 需要默认 features（单开 core_audio/at 组合编译不过，见 REWRITE.md 阶段 3-spike）
-cidre = "0.16"
+cidre = { version = "0.16", default-features = false, features = ["core_audio", "av", "cm", "blocks", "dispatch", "cg", "macos_14_2"] }
 rtrb = "0.3"
 tracing = { workspace = true }

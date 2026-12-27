@@ -1,9 +1,10 @@
 import { mount } from 'svelte'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { desktop } from './bridge'
 import './app.css'
 import App from './App.svelte'
+import Panel from './Panel.svelte'
 
-const app = mount(App, {
+mount(desktop && getCurrentWindow().label === 'captions' ? Panel : App, {
   target: document.getElementById('app')!,
 })
-
-export default app

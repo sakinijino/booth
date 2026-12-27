@@ -36,6 +36,7 @@ pub struct SentenceDecoder {
     /// Carry-over for a packet spanning pages (lacing value 255 at page end).
     partial_packet: Vec<u8>,
     packets_seen: usize,
+    scratch: Box<[i16; MAX_FRAME_SAMPLES]>,
 }
 
 impl SentenceDecoder {
@@ -46,14 +47,13 @@ impl SentenceDecoder {
             consumed: 0,
             partial_packet: Vec::new(),
             packets_seen: 0,
+            scratch: Box::new([0; MAX_FRAME_SAMPLES]),
         })
     }
 
     /// Start a new sentence (new Ogg stream, new header packets).
     pub fn reset(&mut self) -> Result<(), DecodeError> {
-        // libopus decoder state is per-stream; recreate for a clean slate.
-        self.decoder =
-            Decoder::new(TTS_SAMPLE_RATE, Channels::Mono).map_err(DecodeError::Init)?;
+        self.decoder.reset_state().map_err(DecodeError::Init)?;
         self.buffer.clear();
         self.consumed = 0;
         self.partial_packet.clear();
@@ -65,12 +65,7 @@ impl SentenceDecoder {
     pub fn push(&mut self, chunk: &[u8]) -> Result<Vec<i16>, DecodeError> {
         self.buffer.extend_from_slice(chunk);
         let mut pcm = Vec::new();
-        while let Some((packets, page_len)) = self.next_page()? {
-            self.consumed += page_len;
-            for packet in packets {
-                self.decode_packet(&packet, &mut pcm)?;
-            }
-        }
+        while self.decode_page(&mut pcm)? {}
         // Reclaim consumed bytes occasionally to bound memory.
         if self.consumed > 64 * 1024 {
             self.buffer.drain(..self.consumed);
@@ -79,13 +74,11 @@ impl SentenceDecoder {
         Ok(pcm)
     }
 
-    /// Parse one complete page at the current position, returning finished
-    /// packets (continuation handled via `partial_packet`).
-    #[allow(clippy::type_complexity)]
-    fn next_page(&mut self) -> Result<Option<(Vec<Vec<u8>>, usize)>, DecodeError> {
+    // Keep one packet buffer across pages, chunks and sentences.
+    fn decode_page(&mut self, pcm: &mut Vec<i16>) -> Result<bool, DecodeError> {
         let data = &self.buffer[self.consumed..];
         if data.len() < 27 {
-            return Ok(None);
+            return Ok(false);
         }
         if &data[..4] != b"OggS" {
             return Err(DecodeError::BadStream("missing OggS capture pattern"));
@@ -93,49 +86,44 @@ impl SentenceDecoder {
         let n_segments = data[26] as usize;
         let header_len = 27 + n_segments;
         if data.len() < header_len {
-            return Ok(None);
+            return Ok(false);
         }
         let lacing = &data[27..header_len];
         let body_len: usize = lacing.iter().map(|&b| b as usize).sum();
         if data.len() < header_len + body_len {
-            return Ok(None);
+            return Ok(false);
         }
 
         let body = &data[header_len..header_len + body_len];
-        let mut packets = Vec::new();
         let mut offset = 0;
         for &lace in lacing {
             let end = offset + lace as usize;
             self.partial_packet.extend_from_slice(&body[offset..end]);
             offset = end;
             if lace < 255 {
-                packets.push(std::mem::take(&mut self.partial_packet));
+                let packet = self.partial_packet.as_slice();
+                if self.packets_seen < 2 {
+                    let expected = if self.packets_seen == 0 {
+                        b"OpusHead"
+                    } else {
+                        b"OpusTags"
+                    };
+                    if !packet.starts_with(expected) {
+                        return Err(DecodeError::BadStream("missing Opus header packet"));
+                    }
+                } else if !packet.is_empty() {
+                    let n = self
+                        .decoder
+                        .decode(packet, &mut self.scratch[..], false)
+                        .map_err(DecodeError::Decode)?;
+                    pcm.extend_from_slice(&self.scratch[..n]);
+                }
+                self.packets_seen += 1;
+                self.partial_packet.clear();
             }
         }
-        Ok(Some((packets, header_len + body_len)))
-    }
-
-    fn decode_packet(&mut self, packet: &[u8], pcm: &mut Vec<i16>) -> Result<(), DecodeError> {
-        let index = self.packets_seen;
-        self.packets_seen += 1;
-        // Packet 0 = OpusHead, packet 1 = OpusTags: metadata, not audio.
-        if index < 2 {
-            let expected: &[u8] = if index == 0 { b"OpusHead" } else { b"OpusTags" };
-            if !packet.starts_with(expected) {
-                return Err(DecodeError::BadStream("missing Opus header packet"));
-            }
-            return Ok(());
-        }
-        if packet.is_empty() {
-            return Ok(());
-        }
-        let mut out = vec![0i16; MAX_FRAME_SAMPLES];
-        let n = self
-            .decoder
-            .decode(packet, &mut out, false)
-            .map_err(DecodeError::Decode)?;
-        pcm.extend_from_slice(&out[..n]);
-        Ok(())
+        self.consumed += header_len + body_len;
+        Ok(true)
     }
 }
 
@@ -167,10 +155,10 @@ mod tests {
         let mut d = SentenceDecoder::new().unwrap();
         let mut pcm = Vec::new();
         let mut first_fragment_samples = None;
-        for chunk in SENTENCE.chunks(3000) {
+        for (i, chunk) in SENTENCE.chunks(3000).enumerate() {
             let out = d.push(chunk).unwrap();
             if first_fragment_samples.is_none() && !out.is_empty() {
-                first_fragment_samples = Some((pcm.len(), out.len()));
+                first_fragment_samples = Some((i, out.len()));
             }
             pcm.extend_from_slice(&out);
         }
@@ -192,6 +180,8 @@ mod tests {
     #[test]
     fn rejects_garbage() {
         let mut d = SentenceDecoder::new().unwrap();
-        assert!(d.push(b"definitely not an ogg stream, longer than 27 bytes").is_err());
+        assert!(d
+            .push(b"definitely not an ogg stream, longer than 27 bytes")
+            .is_err());
     }
 }

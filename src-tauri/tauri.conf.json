@@ -6,27 +6,51 @@
   "build": {
     "frontendDist": "../ui/dist",
     "devUrl": "http://localhost:5173",
-    "beforeDevCommand": "pnpm dev",
-    "beforeBuildCommand": "pnpm build"
+    "beforeDevCommand": {
+      "script": "./node_modules/.bin/vite",
+      "cwd": "../ui"
+    },
+    "beforeBuildCommand": {
+      "script": "./node_modules/.bin/vite build",
+      "cwd": "../ui"
+    }
   },
   "app": {
     "windows": [
       {
         "label": "main",
         "title": "Booth",
-        "width": 820,
-        "height": 600,
+        "width": 880,
+        "height": 656,
         "resizable": true,
-        "fullscreen": false
+        "fullscreen": false,
+        "minWidth": 680,
+        "minHeight": 490
+      },
+      {
+        "label": "captions",
+        "title": "Booth · 浮动字幕",
+        "width": 620,
+        "height": 186,
+        "minWidth": 360,
+        "minHeight": 125,
+        "visible": false,
+        "focus": false,
+        "alwaysOnTop": true,
+        "visibleOnAllWorkspaces": true,
+        "skipTaskbar": true,
+        "center": true
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["app"],
+    "targets": [
+      "app"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

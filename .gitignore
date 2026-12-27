@@ -1,35 +1,23 @@
-# Python-generated files
-__pycache__/
-*.py[oc]
-build/
-dist/
-wheels/
-*.egg-info
-
-# Virtual environments
-.venv
-
-# Test artifacts
-.pytest_cache/
-.coverage
-htmlcov/
-
-# Output files
-output/
-
-# macOS
-.DS_Store
+/target/
+/dist/
+/output/
 *.app
+.DS_Store
 
-# Node（ui/ 前端用 pnpm，lockfile 只认 pnpm-lock.yaml）
-package-lock.json
 node_modules/
+.pnpm-store/
+package-lock.json
 ui/dist/
 
-# Rust
-/target/
-
-# 本地凭据防呆（凭据只放 ~/.booth/config.json，永不入库）
+# Local credentials and generated captures
 *.credentials.json
 .env
 .env.*
+/capture.wav
+
+# Left over in checkouts upgraded from Booth 1
+.venv/
+__pycache__/
+.pytest_cache/
+.coverage
+htmlcov/

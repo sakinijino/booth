@@ -19,11 +19,19 @@ pub async fn run(seconds: u64, out: PathBuf, unmuted: bool) -> Result<()> {
         } else {
             MuteBehavior::MutedWhenTapped
         },
+        exclude_own_process: false,
         ..Default::default()
     };
     let rate = config.target_sample_rate;
     let (handle, mut rx) = booth_capture::start(config)?;
-    println!("采集中（{seconds}s，{}）…", if unmuted { "系统声音保持可听" } else { "采集期间系统静音" });
+    println!(
+        "采集中（{seconds}s，{}）…",
+        if unmuted {
+            "系统声音保持可听"
+        } else {
+            "采集期间系统静音"
+        }
+    );
 
     let spec = hound::WavSpec {
         channels: 1,
@@ -31,7 +39,8 @@ pub async fn run(seconds: u64, out: PathBuf, unmuted: bool) -> Result<()> {
         bits_per_sample: 16,
         sample_format: hound::SampleFormat::Int,
     };
-    let mut writer = hound::WavWriter::create(&out, spec)?;
+    let mut writer =
+        hound::WavWriter::new(std::io::BufWriter::new(crate::open_for_write(&out)?), spec)?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(seconds);
     let mut total = 0usize;
     let mut sum_sq = 0f64;
@@ -43,7 +52,7 @@ pub async fn run(seconds: u64, out: PathBuf, unmuted: bool) -> Result<()> {
                 None => break,
             },
         };
-        for pair in chunk.chunks_exact(2) {
+        for pair in chunk.as_chunks::<2>().0 {
             let v = i16::from_le_bytes([pair[0], pair[1]]);
             writer.write_sample(v)?;
             sum_sq += (v as f64 / 32768.0).powi(2);

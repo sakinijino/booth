@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Run from any directory. Only the source build needs Rust and Node.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+command_name=${1:-run}
+
+require() {
+  command -v "$1" >/dev/null || { echo "缺少 $1，请按 README.md 安装开发工具。" >&2; exit 1; }
+}
+
+prepare_ui() {
+  require node
+  if [[ ! -x ui/node_modules/.bin/tauri || ! -x ui/node_modules/.bin/vite ||
+        ui/pnpm-lock.yaml -nt ui/node_modules/.modules.yaml ]]; then
+    require pnpm
+    pnpm --dir ui install --frozen-lockfile
+  fi
+}
+
+case "$command_name" in
+  demo)
+    prepare_ui
+    cd ui
+    exec node_modules/.bin/vite --open
+    ;;
+  check|build|run|dev)
+    require cargo
+    require protoc
+    prepare_ui
+    ;;
+  *)
+    echo "用法：scripts/booth [run|build|dev|demo|check]" >&2
+    exit 2
+    ;;
+esac
+
+case "$command_name" in
+  check)
+    cargo fmt --all -- --check
+    cargo clippy --workspace --locked --all-targets -- -D warnings
+    cargo test --workspace --locked
+    cd ui
+    node_modules/.bin/svelte-check --tsconfig ./tsconfig.app.json
+    node_modules/.bin/tsc -p tsconfig.node.json
+    node --experimental-strip-types --test tests/*.test.mjs
+    node_modules/.bin/vite build
+    ;;
+  dev)
+    exec ui/node_modules/.bin/tauri dev
+    ;;
+  build|run)
+    [[ "$(uname -s)" == Darwin ]] || { echo "桌面应用需要 macOS。试用字幕请运行 scripts/booth demo。" >&2; exit 1; }
+    ui/node_modules/.bin/tauri build --ci --bundles app -- --locked
+    app="target/release/bundle/macos/Booth.app"
+    if ! codesign --verify --deep --strict "$app" 2>/dev/null; then
+      codesign --force --sign - "$app"
+    fi
+    codesign --verify --deep --strict "$app"
+    echo "已构建 $PWD/$app"
+    if [[ "$command_name" == run ]]; then open "$app"; fi
+    ;;
+esac

@@ -3,8 +3,6 @@
 //! 线性插值对语音足够（与 playback.rs 的上采样同思路，这里是下采样），
 //! 纯函数无平台依赖，Linux 上照常测试。
 
-use bytes::Bytes;
-
 pub struct Converter {
     /// 每输出一个样本，源侧前进多少个样本（src_rate / dst_rate）。
     step: f64,
@@ -12,23 +10,24 @@ pub struct Converter {
     pos: f64,
     /// 上一批输入的最后一个样本，供跨批插值。
     last: f32,
-    chunk_samples: usize,
-    pending: Vec<i16>,
+    chunk_bytes: usize,
+    pending: Vec<u8>,
 }
 
 impl Converter {
     pub fn new(src_rate: u32, dst_rate: u32, chunk_ms: u32) -> Self {
+        let chunk_bytes = (dst_rate as u64 * chunk_ms as u64 / 1000) as usize * 2;
         Self {
             step: src_rate as f64 / dst_rate as f64,
             pos: 0.0,
             last: 0.0,
-            chunk_samples: (dst_rate as u64 * chunk_ms as u64 / 1000) as usize,
-            pending: Vec::new(),
+            chunk_bytes,
+            pending: Vec::with_capacity(chunk_bytes),
         }
     }
 
     /// 喂入一批源样本，返回零个或多个填满的分块。
-    pub fn push(&mut self, input: &[f32]) -> Vec<Bytes> {
+    pub fn push(&mut self, input: &[f32]) -> Vec<Vec<u8>> {
         if input.is_empty() {
             return Vec::new();
         }
@@ -44,10 +43,13 @@ impl Converter {
             let b = input[(pos as usize).min(input.len() - 1)];
             let frac = (pos - pos.floor()) as f32;
             let s = a + (b - a) * frac;
-            self.pending
-                .push((s.clamp(-1.0, 1.0) * 32767.0).round() as i16);
-            if self.pending.len() == self.chunk_samples {
-                chunks.push(take_as_le_bytes(&mut self.pending));
+            let sample = (s.clamp(-1.0, 1.0) * 32767.0).round() as i16;
+            self.pending.extend_from_slice(&sample.to_le_bytes());
+            if self.pending.len() == self.chunk_bytes {
+                chunks.push(std::mem::replace(
+                    &mut self.pending,
+                    Vec::with_capacity(self.chunk_bytes),
+                ));
             }
             pos += self.step;
         }
@@ -55,15 +57,6 @@ impl Converter {
         self.last = *input.last().unwrap();
         chunks
     }
-}
-
-fn take_as_le_bytes(pending: &mut Vec<i16>) -> Bytes {
-    let mut out = Vec::with_capacity(pending.len() * 2);
-    for v in pending.iter() {
-        out.extend_from_slice(&v.to_le_bytes());
-    }
-    pending.clear();
-    Bytes::from(out)
 }
 
 #[cfg(test)]
@@ -110,7 +103,7 @@ mod tests {
         let mut sum = 0f64;
         let mut n = 0usize;
         for ch in &chunks {
-            for pair in ch.chunks_exact(2) {
+            for pair in ch.as_chunks::<2>().0 {
                 let v = i16::from_le_bytes([pair[0], pair[1]]) as f64 / 32768.0;
                 sum += v * v;
                 n += 1;

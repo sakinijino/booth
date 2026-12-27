@@ -2,7 +2,7 @@
 //!
 //! The pipeline pushes 24 kHz mono i16 PCM; we resample to the output
 //! device's default sample rate (linear interpolation is fine for speech)
-//! and convert to f32. Volume is applied at push time via an atomic, so the
+//! and convert to f32. Volume is applied at playback time via an atomic, so the
 //! audio callback stays allocation- and lock-free.
 //!
 //! Linux dev boxes without audio stacks skip this module entirely — the CLI
@@ -54,10 +54,12 @@ impl Player {
         let (init_tx, init_rx) = mpsc::channel();
         let (shutdown_tx, shutdown_rx) = mpsc::channel::<()>();
 
+        let volume_bits = Arc::new(AtomicU32::new(volume.clamp(0.0, 1.5).to_bits()));
+        let gain = volume_bits.clone();
         let stream_thread = std::thread::Builder::new()
             .name("booth-playback".into())
             .spawn(move || {
-                let stream = match build_stream() {
+                let stream = match build_stream(gain) {
                     Ok((stream, producer, device_rate)) => {
                         let _ = init_tx.send(Ok((producer, device_rate)));
                         stream
@@ -77,7 +79,6 @@ impl Player {
             .recv()
             .map_err(|_| PlaybackError::Stream("playback thread died during init".into()))??;
 
-        let volume_bits = Arc::new(AtomicU32::new(volume.clamp(0.0, 1.5).to_bits()));
         Ok(Self {
             producer,
             ring_capacity: device_rate as usize * RING_SECS,
@@ -95,7 +96,6 @@ impl Player {
     }
 
     fn push_24k(&mut self, pcm: &[i16]) {
-        let volume = f32::from_bits(self.volume_bits.load(Ordering::Relaxed));
         let step = TTS_SAMPLE_RATE as f64 / self.device_rate as f64;
         let mut pos = self.resample_pos;
         // Linear interpolation across [last_sample, pcm...].
@@ -108,9 +108,9 @@ impl Player {
             };
             let b = pcm[(pos as usize).min(pcm.len() - 1)] as f32 / 32768.0;
             let frac = (pos - pos.floor()) as f32;
-            let sample = (a + (b - a) * frac) * volume;
+            let sample = a + (b - a) * frac;
             // Ring buffer full = output stalled; drop rather than block.
-            let _ = self.producer.push(sample.clamp(-1.0, 1.0));
+            let _ = self.producer.push(sample);
             pos += step;
         }
         self.resample_pos = pos - pcm.len() as f64;
@@ -132,7 +132,9 @@ impl Drop for Player {
 }
 
 /// Runs on the dedicated playback thread: the returned stream must stay there.
-fn build_stream() -> Result<(cpal::Stream, rtrb::Producer<f32>, u32), PlaybackError> {
+fn build_stream(
+    gain: Arc<AtomicU32>,
+) -> Result<(cpal::Stream, rtrb::Producer<f32>, u32), PlaybackError> {
     let host = cpal::default_host();
     let device = host
         .default_output_device()
@@ -142,6 +144,9 @@ fn build_stream() -> Result<(cpal::Stream, rtrb::Producer<f32>, u32), PlaybackEr
         .map_err(|e| PlaybackError::Stream(e.to_string()))?;
     let device_rate = config.sample_rate().0;
     let channels = config.channels() as usize;
+    if channels == 0 || device_rate == 0 {
+        return Err(PlaybackError::Stream("输出设备格式无效".into()));
+    }
 
     let (producer, mut consumer) = rtrb::RingBuffer::<f32>::new(device_rate as usize * RING_SECS);
 
@@ -149,8 +154,9 @@ fn build_stream() -> Result<(cpal::Stream, rtrb::Producer<f32>, u32), PlaybackEr
         .build_output_stream(
             &config.into(),
             move |out: &mut [f32], _| {
+                let volume = f32::from_bits(gain.load(Ordering::Relaxed));
                 for frame in out.chunks_mut(channels) {
-                    let s = consumer.pop().unwrap_or(0.0);
+                    let s = (consumer.pop().unwrap_or(0.0) * volume).clamp(-1.0, 1.0);
                     for c in frame {
                         *c = s;
                     }
@@ -167,19 +173,13 @@ fn build_stream() -> Result<(cpal::Stream, rtrb::Producer<f32>, u32), PlaybackEr
 }
 
 impl PcmSink for Player {
-    fn push(&mut self, pcm: &[i16]) {
+    fn push(&mut self, pcm: &[i16]) -> Result<(), String> {
         self.push_24k(pcm);
+        Ok(())
     }
 
-    fn finish(&mut self) {
-        // Block until the audio callback has drained the queued tail (the
-        // last translated sentence), capped in case the stream is stalled.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
-        while self.producer.slots() < self.ring_capacity
-            && std::time::Instant::now() < deadline
-        {
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
+    fn is_drained(&mut self) -> bool {
+        self.producer.slots() == self.ring_capacity
     }
 }
 

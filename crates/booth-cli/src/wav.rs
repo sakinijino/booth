@@ -1,78 +1,172 @@
-//! WAV loading for test streaming: any rate/channels/format in, 16 kHz mono
-//! s16le out. Linear resampling is plenty for feeding the translator.
+//! Stream a WAV file as 100 ms, 16 kHz mono s16le chunks.
+//! Only the two adjacent input frames used for interpolation are retained.
 
-use std::path::Path;
+use std::{io::Read, path::Path};
 
-use anyhow::{Context, Result};
+use anyhow::{ensure, Context, Result};
+use booth_core::frames::{CHUNK_BYTES, SOURCE_SAMPLE_RATE};
+use hound::{SampleFormat, WavReader};
 
-pub fn load_as_16k_mono_s16le(path: &Path) -> Result<Vec<u8>> {
-    let mut reader = hound::WavReader::open(path)
-        .with_context(|| format!("failed to open WAV file {}", path.display()))?;
-    let spec = reader.spec();
-
-    let samples: Vec<f32> = match spec.sample_format {
-        hound::SampleFormat::Int => {
-            let max = (1i64 << (spec.bits_per_sample - 1)) as f32;
-            reader
-                .samples::<i32>()
-                .map(|s| s.map(|v| v as f32 / max))
-                .collect::<std::result::Result<_, _>>()?
-        }
-        hound::SampleFormat::Float => reader
-            .samples::<f32>()
-            .collect::<std::result::Result<_, _>>()?,
-    };
-
-    let channels = spec.channels as usize;
-    let mono: Vec<f32> = samples
-        .chunks_exact(channels)
-        .map(|frame| frame.iter().sum::<f32>() / channels as f32)
-        .collect();
-
-    let resampled = resample_linear(&mono, spec.sample_rate, 16_000);
-
-    let mut out = Vec::with_capacity(resampled.len() * 2);
-    for s in resampled {
-        let v = (s.clamp(-1.0, 1.0) * 32767.0) as i16;
-        out.extend_from_slice(&v.to_le_bytes());
-    }
-    Ok(out)
+pub fn open(path: &Path) -> Result<WavStream<std::io::BufReader<std::fs::File>>> {
+    let reader =
+        WavReader::open(path).with_context(|| format!("无法打开 WAV 文件 {}", path.display()))?;
+    WavStream::new(reader)
 }
 
-fn resample_linear(input: &[f32], from_rate: u32, to_rate: u32) -> Vec<f32> {
-    if from_rate == to_rate || input.is_empty() {
-        return input.to_vec();
+pub struct WavStream<R> {
+    reader: WavReader<R>,
+    input_frame: u64,
+    output_frame: u64,
+    output_len: u64,
+    left: f32,
+    right: f32,
+}
+
+impl<R: Read> WavStream<R> {
+    fn new(reader: WavReader<R>) -> Result<Self> {
+        let spec = reader.spec();
+        ensure!(
+            spec.sample_rate > 0 && spec.channels > 0,
+            "WAV 音频格式无效"
+        );
+        ensure!(
+            (1..=32).contains(&spec.bits_per_sample),
+            "不支持的 WAV 位深"
+        );
+        let output_len = u64::from(reader.duration()) * u64::from(SOURCE_SAMPLE_RATE)
+            / u64::from(spec.sample_rate);
+        ensure!(output_len > 0, "WAV 文件没有可用的音频");
+        let mut stream = Self {
+            reader,
+            input_frame: 0,
+            output_frame: 0,
+            output_len,
+            left: 0.,
+            right: 0.,
+        };
+        stream.left = stream.read_mono()?;
+        stream.right = stream.read_mono()?;
+        Ok(stream)
     }
-    let ratio = from_rate as f64 / to_rate as f64;
-    let out_len = ((input.len() as f64) / ratio).floor() as usize;
-    (0..out_len)
-        .map(|i| {
-            let pos = i as f64 * ratio;
-            let idx = pos as usize;
-            let frac = (pos - idx as f64) as f32;
-            let a = input[idx];
-            let b = input[(idx + 1).min(input.len() - 1)];
-            a + (b - a) * frac
-        })
-        .collect()
+
+    pub fn seconds(&self) -> f64 {
+        self.output_len as f64 / SOURCE_SAMPLE_RATE as f64
+    }
+
+    fn read_mono(&mut self) -> Result<f32> {
+        let spec = self.reader.spec();
+        self.input_frame += 1;
+        if self.input_frame > u64::from(self.reader.duration()) {
+            // Extend the final frame by one sample for interpolation.
+            return Ok(self.left);
+        }
+        let mut sum = 0.;
+        for _ in 0..spec.channels {
+            sum += match spec.sample_format {
+                SampleFormat::Int => {
+                    let scale = (1u64 << (spec.bits_per_sample - 1)) as f32;
+                    self.reader
+                        .samples::<i32>()
+                        .next()
+                        .context("WAV 数据不完整")?? as f32
+                        / scale
+                }
+                SampleFormat::Float => self
+                    .reader
+                    .samples::<f32>()
+                    .next()
+                    .context("WAV 数据不完整")??,
+            };
+        }
+        Ok(sum / f32::from(spec.channels))
+    }
+
+    pub fn next_chunk(&mut self) -> Result<Option<Vec<u8>>> {
+        if self.output_frame >= self.output_len {
+            return Ok(None);
+        }
+        let rate = u64::from(SOURCE_SAMPLE_RATE);
+        let mut out = Vec::with_capacity(CHUNK_BYTES);
+        while out.len() < CHUNK_BYTES && self.output_frame < self.output_len {
+            let pos = self.output_frame * u64::from(self.reader.spec().sample_rate);
+            let index = pos / rate;
+            while self.input_frame < index + 2 {
+                self.left = self.right;
+                self.right = self.read_mono()?;
+            }
+            let fraction = (pos % rate) as f32 / rate as f32;
+            let sample = self.left + (self.right - self.left) * fraction;
+            out.extend_from_slice(&((sample.clamp(-1., 1.) * 32767.) as i16).to_le_bytes());
+            self.output_frame += 1;
+        }
+        Ok(Some(out))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Cursor;
 
-    #[test]
-    fn resample_halves_length() {
-        let input: Vec<f32> = (0..32000).map(|i| (i as f32 / 100.0).sin()).collect();
-        let out = resample_linear(&input, 32_000, 16_000);
-        assert_eq!(out.len(), 16_000);
+    fn wav(rate: u32, frames: usize) -> WavStream<Cursor<Vec<u8>>> {
+        let spec = hound::WavSpec {
+            channels: 2,
+            sample_rate: rate,
+            bits_per_sample: 16,
+            sample_format: SampleFormat::Int,
+        };
+        let mut bytes = Cursor::new(Vec::new());
+        let mut writer = hound::WavWriter::new(&mut bytes, spec).unwrap();
+        for i in 0..frames {
+            writer
+                .write_sample(if i % 2 == 0 { 0i16 } else { 16384i16 })
+                .unwrap();
+            writer.write_sample(0i16).unwrap();
+        }
+        writer.finalize().unwrap();
+        bytes.set_position(0);
+        WavStream::new(WavReader::new(bytes).unwrap()).unwrap()
     }
 
     #[test]
-    fn resample_upsamples() {
-        let input = vec![0.0f32, 1.0];
-        let out = resample_linear(&input, 8_000, 16_000);
-        assert_eq!(out.len(), 4);
-        assert!((out[1] - 0.5).abs() < 1e-6);
+    fn upsamples_stereo_across_chunks_and_repeats_last_sample() {
+        let mut stream = wav(8000, 802);
+        let first = stream.next_chunk().unwrap().unwrap();
+        assert_eq!(first.len(), CHUNK_BYTES);
+        let last = stream.next_chunk().unwrap().unwrap();
+        let samples: Vec<_> = last
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .copied()
+            .map(i16::from_le_bytes)
+            .collect();
+        assert_eq!(samples, [0, 4095, 8191, 8191]);
+        assert!(stream.next_chunk().unwrap().is_none());
+    }
+
+    #[test]
+    fn downsampling_uses_exact_sample_counts() {
+        let mut stream = wav(44100, 44100);
+        assert_eq!(stream.seconds(), 1.);
+        for _ in 0..10 {
+            assert_eq!(stream.next_chunk().unwrap().unwrap().len(), CHUNK_BYTES);
+        }
+        assert!(stream.next_chunk().unwrap().is_none());
+    }
+
+    #[test]
+    fn streams_repository_fixture() {
+        let mut stream = open(Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../testdata/speech_en_8k.wav"
+        )))
+        .unwrap();
+        let mut size = 0;
+        while let Some(chunk) = stream.next_chunk().unwrap() {
+            assert!(chunk.len() <= CHUNK_BYTES);
+            size += chunk.len();
+        }
+        assert_eq!(size, stream.output_len as usize * 2);
     }
 }

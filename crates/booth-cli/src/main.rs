@@ -4,9 +4,9 @@ mod translate;
 mod ui;
 mod wav;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use booth_core::Config;
 use clap::{Parser, Subcommand};
 
@@ -25,24 +25,49 @@ struct Cli {
     command: Command,
 }
 
+#[derive(clap::Args)]
+struct Languages {
+    /// Source language override (e.g. en)
+    #[arg(long = "from")]
+    from_lang: Option<String>,
+    /// Target language override (e.g. zh)
+    #[arg(long = "to")]
+    to_lang: Option<String>,
+    /// Mode override: s2s or s2t
+    #[arg(long, value_parser = parse_mode)]
+    mode: Option<booth_core::Mode>,
+}
+
+impl Languages {
+    fn apply(self, path: &Path) -> Result<Config> {
+        let mut config = Config::load(path)?;
+        if let Some(l) = self.from_lang {
+            config.source_language = l;
+        }
+        if let Some(l) = self.to_lang {
+            config.target_language = l;
+        }
+        if let Some(m) = self.mode {
+            config.mode = m;
+        }
+        config.validate()?;
+        Ok(config)
+    }
+}
+
 #[derive(Subcommand)]
 enum Command {
     /// Show the effective configuration (credentials masked)
     Config,
+    /// Test credentials and language pair without recording audio
+    Check,
     /// Stream a WAV file through the translator at real-time pace
     Translate {
         /// Input WAV file (any rate/channels; converted to 16 kHz mono)
         #[arg(long, short)]
         input: PathBuf,
-        /// Source language override (e.g. en)
-        #[arg(long = "from")]
-        from_lang: Option<String>,
-        /// Target language override (e.g. zh)
-        #[arg(long = "to")]
-        to_lang: Option<String>,
-        /// Mode override: s2s or s2t
-        #[arg(long)]
-        mode: Option<String>,
+        #[command(flatten)]
+        languages: Languages,
         /// Write every pipeline event as JSON lines to this file
         #[arg(long)]
         dump_events: Option<PathBuf>,
@@ -62,17 +87,10 @@ enum Command {
         #[arg(long)]
         unmuted: bool,
         /// Playback volume percent (0-150)
-        #[arg(long, default_value_t = 100)]
+        #[arg(long, default_value_t = 100, value_parser = clap::value_parser!(u16).range(0..=150))]
         volume: u16,
-        /// Source language override (e.g. en)
-        #[arg(long = "from")]
-        from_lang: Option<String>,
-        /// Target language override (e.g. zh)
-        #[arg(long = "to")]
-        to_lang: Option<String>,
-        /// Mode override: s2s or s2t
-        #[arg(long)]
-        mode: Option<String>,
+        #[command(flatten)]
+        languages: Languages,
     },
     /// Capture system audio via Core Audio tap to a 16 kHz mono WAV (macOS)
     Capture {
@@ -98,12 +116,15 @@ async fn main() -> Result<()> {
     let config_path = cli.config.unwrap_or_else(Config::default_path);
 
     match cli.command {
+        Command::Check => {
+            let config = Config::load_validated(&config_path)?;
+            booth_core::VolcanoClient::check(&config).await?;
+            println!("连接成功，未采集音频");
+        }
         Command::Config => {
             let config = Config::load(&config_path)?;
             let mask = |s: &str| {
-                if s.len() > 4 {
-                    format!("{}…", &s[..4])
-                } else if s.is_empty() {
+                if s.is_empty() {
                     "(empty)".to_string()
                 } else {
                     "…".to_string()
@@ -125,24 +146,13 @@ async fn main() -> Result<()> {
         }
         Command::Translate {
             input,
-            from_lang,
-            to_lang,
-            mode,
+            languages,
             dump_events,
             decode_out,
             tail_silence,
             simulate_disconnect,
         } => {
-            let mut config = Config::load_validated(&config_path)?;
-            if let Some(l) = from_lang {
-                config.source_language = l;
-            }
-            if let Some(l) = to_lang {
-                config.target_language = l;
-            }
-            if let Some(m) = mode {
-                config.mode = parse_mode(&m)?;
-            }
+            let config = languages.apply(&config_path)?;
             translate::run(
                 &config,
                 translate::TranslateArgs {
@@ -158,21 +168,11 @@ async fn main() -> Result<()> {
         Command::Live {
             unmuted,
             volume,
-            from_lang,
-            to_lang,
-            mode,
+            languages,
         } => {
-            let mut config = Config::load_validated(&config_path)?;
-            if let Some(l) = from_lang {
-                config.source_language = l;
-            }
-            if let Some(l) = to_lang {
-                config.target_language = l;
-            }
-            if let Some(m) = mode {
-                config.mode = parse_mode(&m)?;
-            }
-            live::run(&config, live::LiveArgs { unmuted, volume }).await?;
+            let mut config = languages.apply(&config_path)?;
+            config.keep_original |= unmuted;
+            live::run(config, volume).await?;
         }
         Command::Capture {
             seconds,
@@ -191,4 +191,20 @@ fn parse_mode(m: &str) -> Result<booth_core::Mode> {
         "s2t" => Ok(booth_core::Mode::S2t),
         other => anyhow::bail!("invalid mode {other:?}, expected s2s or s2t"),
     }
+}
+
+fn open_for_write(path: &Path) -> Result<std::fs::File> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options
+        .open(path)
+        .with_context(|| format!("无法新建 {}，请确认路径可写且文件不存在", path.display()))
 }

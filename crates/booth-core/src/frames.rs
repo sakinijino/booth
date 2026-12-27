@@ -106,9 +106,8 @@ pub fn finish_session(session_id: &str) -> Vec<u8> {
 mod tests {
     use super::*;
 
-    // Golden bytes produced by the Python reference implementation with
-    // identical inputs — regenerate with:
-    //   uv run --no-project --with "protobuf>=6.31" python scripts/dump_reference_frames.py
+    // Golden bytes captured from the v1 client with the exact inputs below.
+    // Keep these independent of the Rust serializer to catch protocol drift.
     const SESSION_ID: &str = "golden-session-id";
     const PY_START_SESSION: &str = "0a133211676f6c64656e2d73657373696f6e2d696410641a1c0a0c626f6f74685f636c69656e74120c626f6f74685f636c69656e74220c220377617638807d401048012a0e22086f67675f6f70757338c0bb01320d0a037332731202656e1a027a68";
     const PY_TASK_REQUEST: &str = "0a133211676f6c64656e2d73657373696f6e2d696410c8011a1c0a0c626f6f74685f636c69656e74120c626f6f74685f636c69656e742212220377617638807d401048017204010203042a0e22086f67675f6f70757338c0bb01";

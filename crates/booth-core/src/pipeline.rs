@@ -18,7 +18,7 @@ use std::time::Duration;
 use tokio::sync::{broadcast, mpsc};
 use tokio::task::JoinHandle;
 
-use crate::client::{ClientError, ClientReceiver, ClientSender, VolcanoClient};
+use crate::client::{ClientError, VolcanoClient};
 use crate::config::Config;
 use crate::decode::SentenceDecoder;
 use crate::session::ServerEvent;
@@ -35,33 +35,66 @@ const RECOVERABLE_STATUS: &[i32] = &[
 #[serde(tag = "name")]
 pub enum SessionEvent {
     Connecting,
-    Connected { logid: Option<String> },
-    SessionStarted { session_id: String },
-    SourcePartial { text: String },
-    SourceFinal { text: String, start_ms: i32, end_ms: i32 },
-    TranslationPartial { text: String },
-    TranslationFinal { text: String, start_ms: i32, end_ms: i32 },
+    Connected {
+        logid: Option<String>,
+    },
+    SessionStarted {
+        session_id: String,
+    },
+    SourcePartial {
+        text: String,
+    },
+    SourceFinal {
+        text: String,
+        start_ms: i32,
+        end_ms: i32,
+    },
+    TranslationPartial {
+        text: String,
+    },
+    TranslationFinal {
+        text: String,
+        start_ms: i32,
+        end_ms: i32,
+    },
+    Silence {
+        silent: bool,
+    },
     TtsSentenceStart,
     TtsSentenceEnd,
-    Reconnecting { attempt: u32, reason: String, delay_ms: u64 },
-    Fatal { message: String, logid: Option<String> },
+    Reconnecting {
+        attempt: u32,
+        reason: String,
+        delay_ms: u64,
+    },
+    Fatal {
+        message: String,
+        logid: Option<String>,
+    },
     Finished,
 }
 
 /// Receives decoded TTS PCM (24 kHz mono i16) as it streams in.
 pub trait PcmSink: Send {
-    fn push(&mut self, pcm: &[i16]);
+    fn push(&mut self, pcm: &[i16]) -> Result<(), String>;
+    /// Complete file output and surface any final write errors.
+    fn finish(&mut self) -> Result<(), String> {
+        Ok(())
+    }
     /// Current sentence is complete.
     fn sentence_end(&mut self) {}
-    /// Pipeline finished cleanly; block until buffered audio is delivered.
-    /// (Fatal paths skip this so shutdown stays immediate.)
-    fn finish(&mut self) {}
+    /// Called during graceful shutdown without blocking the async executor.
+    fn is_drained(&mut self) -> bool {
+        true
+    }
 }
 
 /// A sink for s2t mode / tests: discards audio.
 pub struct NullSink;
 impl PcmSink for NullSink {
-    fn push(&mut self, _pcm: &[i16]) {}
+    fn push(&mut self, _pcm: &[i16]) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -73,6 +106,8 @@ pub struct PipelineOptions {
     /// Test hook: simulate a dropped connection this long after the first
     /// session starts.
     pub simulate_disconnect_after: Option<Duration>,
+    /// Warn only on live inputs. A WAV can intentionally contain long pauses.
+    pub warn_on_silence: bool,
 }
 
 impl Default for PipelineOptions {
@@ -82,6 +117,7 @@ impl Default for PipelineOptions {
             max_reconnect_attempts: 10,
             keepalive: Duration::from_secs(20),
             simulate_disconnect_after: None,
+            warn_on_silence: false,
         }
     }
 }
@@ -112,15 +148,31 @@ impl Pipeline {
     }
 }
 
+struct Input {
+    audio_rx: mpsc::Receiver<Vec<u8>>,
+    pending: VecDeque<Vec<u8>>,
+    source_done: bool,
+}
+
+impl Input {
+    fn new(audio_rx: mpsc::Receiver<Vec<u8>>) -> Self {
+        Self {
+            audio_rx,
+            pending: VecDeque::new(),
+            source_done: false,
+        }
+    }
+}
+
 enum SessionOutcome {
     Finished,
     Reconnect(String),
     Fatal(String),
 }
 
-async fn run(
+pub(crate) async fn run(
     config: Config,
-    mut audio_rx: mpsc::Receiver<Vec<u8>>,
+    audio_rx: mpsc::Receiver<Vec<u8>>,
     mut sink: Box<dyn PcmSink>,
     options: PipelineOptions,
     tx: broadcast::Sender<SessionEvent>,
@@ -128,59 +180,75 @@ async fn run(
     let emit = |ev: SessionEvent| {
         let _ = tx.send(ev);
     };
-    let mut pending: VecDeque<Vec<u8>> = VecDeque::new();
-    let mut source_done = false;
+    let mut input = Input::new(audio_rx);
     let mut attempt: u32 = 0;
     let mut simulate_disconnect = options.simulate_disconnect_after;
 
     loop {
         emit(SessionEvent::Connecting);
-        let session = match connect_and_start(&config).await {
-            Ok((client, logid)) => {
-                attempt = 0;
+        let mut logid = None;
+        let session = match connect_and_start(&config, &mut logid).await {
+            Ok(client) => {
+                let started = tokio::time::Instant::now();
                 emit(SessionEvent::Connected {
                     logid: logid.clone(),
                 });
                 emit(SessionEvent::SessionStarted {
                     session_id: client.session_id.clone(),
                 });
-                let (sender, receiver) = client.split();
-                run_session(
+                let result = run_session(
                     &options,
-                    sender,
-                    receiver,
-                    &mut audio_rx,
-                    &mut pending,
-                    &mut source_done,
-                    &mut sink,
+                    client,
+                    &mut input,
+                    sink.as_mut(),
                     &tx,
                     simulate_disconnect.take(),
+                    config.mode == crate::Mode::S2s,
                 )
-                .await
+                .await;
+                // Repeated successful handshakes followed by immediate failure
+                // must still count towards the retry budget.
+                if started.elapsed() >= options.keepalive {
+                    attempt = 0;
+                }
+                result
             }
             Err(e) => classify_connect_error(e),
         };
 
         match session {
             SessionOutcome::Finished => {
-                sink.finish();
+                let _ = tokio::time::timeout(Duration::from_secs(15), async {
+                    while !sink.is_drained() {
+                        tokio::time::sleep(Duration::from_millis(40)).await;
+                    }
+                })
+                .await;
+                if let Err(message) = sink.finish() {
+                    emit(SessionEvent::Fatal {
+                        message: message.clone(),
+                        logid,
+                    });
+                    return Err(PipelineError::Fatal(message));
+                }
                 emit(SessionEvent::Finished);
                 return Ok(());
             }
             SessionOutcome::Fatal(message) => {
                 emit(SessionEvent::Fatal {
                     message: message.clone(),
-                    logid: None,
+                    logid,
                 });
                 return Err(PipelineError::Fatal(message));
             }
             SessionOutcome::Reconnect(reason) => {
                 attempt += 1;
                 if attempt > options.max_reconnect_attempts {
-                    let message = format!("重连 {attempt} 次失败，放弃: {reason}");
+                    let message =
+                        format!("重连 {} 次失败，{reason}", options.max_reconnect_attempts);
                     emit(SessionEvent::Fatal {
                         message: message.clone(),
-                        logid: None,
+                        logid,
                     });
                     return Err(PipelineError::Fatal(message));
                 }
@@ -194,16 +262,19 @@ async fn run(
                 // never blocks; keep only the freshest chunks.
                 buffer_during(
                     delay,
-                    &mut audio_rx,
-                    &mut pending,
-                    &mut source_done,
+                    &mut input.audio_rx,
+                    &mut input.pending,
+                    &mut input.source_done,
                     options.max_buffer_chunks,
                 )
                 .await;
-                if source_done && pending.is_empty() {
-                    // Nothing left to translate; best-effort end.
-                    emit(SessionEvent::Finished);
-                    return Ok(());
+                if input.source_done && input.pending.is_empty() {
+                    let message = "连接已中断，音频已结束，无法确认最后一句是否完整".to_string();
+                    emit(SessionEvent::Fatal {
+                        message: message.clone(),
+                        logid,
+                    });
+                    return Err(PipelineError::Fatal(message));
                 }
             }
         }
@@ -212,9 +283,10 @@ async fn run(
 
 async fn connect_and_start(
     config: &Config,
-) -> Result<(VolcanoClient, Option<String>), ClientError> {
+    logid: &mut Option<String>,
+) -> Result<VolcanoClient, ClientError> {
     let mut client = VolcanoClient::connect(config).await?;
-    let logid = client.log_id.clone();
+    *logid = client.log_id.clone();
     client
         .start_session(
             config.mode,
@@ -222,38 +294,38 @@ async fn connect_and_start(
             &config.target_language,
         )
         .await?;
-    Ok((client, logid))
+    Ok(client)
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn run_session(
+async fn run_session<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     options: &PipelineOptions,
-    mut sender: ClientSender,
-    mut receiver: ClientReceiver,
-    audio_rx: &mut mpsc::Receiver<Vec<u8>>,
-    pending: &mut VecDeque<Vec<u8>>,
-    source_done: &mut bool,
-    sink: &mut Box<dyn PcmSink>,
+    mut client: VolcanoClient<S>,
+    input: &mut Input,
+    sink: &mut dyn PcmSink,
     tx: &broadcast::Sender<SessionEvent>,
     simulate_disconnect: Option<Duration>,
+    speech: bool,
 ) -> SessionOutcome {
+    let Input {
+        audio_rx,
+        pending,
+        source_done,
+    } = input;
     let emit = |ev: SessionEvent| {
         let _ = tx.send(ev);
     };
-    let mut decoder = match SentenceDecoder::new() {
-        Ok(d) => d,
-        Err(e) => return SessionOutcome::Fatal(format!("opus decoder init failed: {e}")),
-    };
-    let mut decode_broken = false;
+    let mut decoder = None;
+    let mut silence = SilenceDetector::default();
+    let mut awaiting_reply = false;
 
     // Flush chunks buffered during an outage.
     while let Some(chunk) = pending.pop_front() {
-        if let Err(e) = sender.send_pcm_chunk(chunk).await {
+        if let Err(e) = client.send_pcm_chunk(chunk).await {
             return SessionOutcome::Reconnect(format!("resend buffered audio failed: {e}"));
         }
     }
     if *source_done {
-        if let Err(e) = sender.finish_session().await {
+        if let Err(e) = client.finish_session().await {
             return SessionOutcome::Reconnect(format!("finish after flush failed: {e}"));
         }
     }
@@ -263,9 +335,8 @@ async fn run_session(
     keepalive.tick().await; // first tick fires immediately; consume it
 
     // Far-future sleep when simulation is off keeps the select arm uniform.
-    let drop_at = tokio::time::sleep(
-        simulate_disconnect.unwrap_or(Duration::from_secs(60 * 60 * 24 * 365)),
-    );
+    let drop_at =
+        tokio::time::sleep(simulate_disconnect.unwrap_or(Duration::from_secs(60 * 60 * 24 * 365)));
     tokio::pin!(drop_at);
     let simulate_armed = simulate_disconnect.is_some();
 
@@ -274,29 +345,42 @@ async fn run_session(
             chunk = audio_rx.recv(), if !*source_done => {
                 match chunk {
                     Some(c) => {
-                        if let Err(e) = sender.send_pcm_chunk(c).await {
+                        if options.warn_on_silence {
+                            if let Some(silent) = silence.observe(&c) {
+                                emit(SessionEvent::Silence { silent });
+                            }
+                        }
+                        if let Err(e) = client.send_pcm_chunk(c).await {
                             return SessionOutcome::Reconnect(format!("send audio failed: {e}"));
                         }
                     }
                     None => {
                         *source_done = true;
-                        if let Err(e) = sender.finish_session().await {
+                        if let Err(e) = client.finish_session().await {
                             return SessionOutcome::Reconnect(format!("finish failed: {e}"));
                         }
                     }
                 }
             }
             _ = keepalive.tick() => {
-                if let Err(e) = sender.send_ping().await {
+                if awaiting_reply {
+                    return SessionOutcome::Reconnect("服务器未响应心跳".into());
+                }
+                awaiting_reply = true;
+                if let Err(e) = client.send_ping().await {
                     return SessionOutcome::Reconnect(format!("keepalive failed: {e}"));
                 }
             }
             _ = &mut drop_at, if simulate_armed => {
                 return SessionOutcome::Reconnect("simulated disconnect (test hook)".into());
             }
-            event = receiver.next_event() => {
+            event = client.receive() => {
                 let event = match event {
-                    Ok(ev) => ev,
+                    Ok(ev) => {
+                        awaiting_reply = false;
+                        let Some(ev) = ev else { continue };
+                        ev
+                    },
                     Err(e) => {
                         if *source_done {
                             // All audio delivered; missing only the tail of
@@ -317,18 +401,29 @@ async fn run_session(
                     ServerEvent::TranslationFinal { text, start_ms, end_ms } =>
                         emit(SessionEvent::TranslationFinal { text, start_ms, end_ms }),
                     ServerEvent::TtsSentenceStart => {
-                        decode_broken = decoder.reset().is_err();
+                        if speech {
+                            let result = match decoder.as_mut() {
+                                Some(d) => SentenceDecoder::reset(d),
+                                None => SentenceDecoder::new().map(|d| decoder = Some(d)),
+                            };
+                            if let Err(e) = result {
+                                return SessionOutcome::Fatal(format!("无法初始化语音解码器，{e}"));
+                            }
+                        }
                         emit(SessionEvent::TtsSentenceStart);
                     }
                     ServerEvent::TtsChunk { data } => {
-                        if !decode_broken {
-                            match decoder.push(&data) {
-                                Ok(pcm) if !pcm.is_empty() => sink.push(&pcm),
+                        if let Some(d) = decoder.as_mut() {
+                            match d.push(&data) {
+                                Ok(pcm) if !pcm.is_empty() => {
+                                    if let Err(message) = sink.push(&pcm) {
+                                        return SessionOutcome::Fatal(message);
+                                    }
+                                }
                                 Ok(_) => {}
                                 Err(e) => {
-                                    // Skip the rest of this sentence, recover on next 350.
                                     tracing::warn!("TTS decode error, skipping sentence: {e}");
-                                    decode_broken = true;
+                                    decoder = None;
                                 }
                             }
                         }
@@ -384,6 +479,23 @@ async fn buffer_during(
     }
 }
 
+/// An all-zero stream may mean missing permission, or just a quiet source.
+/// Report transitions only, never infer an authorization decision from it.
+#[derive(Default)]
+struct SilenceDetector(u32);
+
+impl SilenceDetector {
+    fn observe(&mut self, pcm: &[u8]) -> Option<bool> {
+        let was_silent = self.0 >= 30;
+        self.0 = if pcm.iter().all(|&s| s == 0) {
+            self.0.saturating_add(1)
+        } else {
+            0
+        };
+        (was_silent != (self.0 >= 30)).then_some(!was_silent)
+    }
+}
+
 fn classify_connect_error(e: ClientError) -> SessionOutcome {
     match &e {
         ClientError::SessionFailed {
@@ -397,13 +509,14 @@ fn classify_connect_error(e: ClientError) -> SessionOutcome {
                 SessionOutcome::Fatal(desc)
             }
         }
+        ClientError::Protocol(_) => SessionOutcome::Fatal(e.to_string()),
         ClientError::WebSocket(ws) => {
             use tokio_tungstenite::tungstenite::Error as WsError;
             match ws.as_ref() {
                 // Handshake rejected (401/403 bad credentials etc.).
-                WsError::Http(resp) if resp.status().is_client_error() => {
-                    SessionOutcome::Fatal(format!("握手被拒绝 (HTTP {}): 请检查 API 凭据", resp.status()))
-                }
+                WsError::Http(resp) if resp.status().is_client_error() => SessionOutcome::Fatal(
+                    format!("握手被拒绝 (HTTP {}): 请检查 API 凭据", resp.status()),
+                ),
                 _ => SessionOutcome::Reconnect(format!("connect failed: {ws}")),
             }
         }
@@ -421,35 +534,4 @@ fn backoff(attempt: u32) -> Duration {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn backoff_grows_and_caps() {
-        assert_eq!(backoff(1), Duration::from_millis(500));
-        assert_eq!(backoff(2), Duration::from_millis(1000));
-        assert_eq!(backoff(10), Duration::from_millis(30_000));
-    }
-
-    #[tokio::test]
-    async fn buffer_during_keeps_freshest_chunks() {
-        let (tx, mut rx) = mpsc::channel(64);
-        for i in 0..10u8 {
-            tx.send(vec![i]).await.unwrap();
-        }
-        drop(tx);
-        let mut pending = VecDeque::new();
-        let mut done = false;
-        buffer_during(
-            Duration::from_millis(50),
-            &mut rx,
-            &mut pending,
-            &mut done,
-            4,
-        )
-        .await;
-        assert!(done);
-        assert_eq!(pending.len(), 4);
-        assert_eq!(pending.front().unwrap()[0], 6); // oldest dropped
-    }
-}
+mod tests;

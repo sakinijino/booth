@@ -7,13 +7,13 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use booth_core::decode::TTS_SAMPLE_RATE;
 use booth_core::frames::CHUNK_BYTES;
 use booth_core::{Config, NullSink, PcmSink, Pipeline, PipelineOptions, SessionEvent};
 use serde_json::json;
 
-use crate::wav;
+use crate::{open_for_write, wav};
 
 pub struct TranslateArgs {
     pub input: PathBuf,
@@ -24,8 +24,12 @@ pub struct TranslateArgs {
 }
 
 pub async fn run(config: &Config, args: TranslateArgs) -> Result<()> {
-    let pcm = wav::load_as_16k_mono_s16le(&args.input)?;
-    let audio_secs = pcm.len() as f64 / 32_000.0;
+    anyhow::ensure!(
+        args.decode_out.is_none() || config.mode == booth_core::Mode::S2s,
+        "--decode-out 需要语音模式，请加上 --mode s2s"
+    );
+    let mut pcm = wav::open(&args.input)?;
+    let audio_secs = pcm.seconds();
     println!(
         "输入: {} ({audio_secs:.1}s @16kHz mono) → {} -> {} [{}]",
         args.input.display(),
@@ -37,14 +41,14 @@ pub async fn run(config: &Config, args: TranslateArgs) -> Result<()> {
     // Producer: real-time pacing, then trailing silence, then close (EOF).
     let (audio_tx, audio_rx) = tokio::sync::mpsc::channel::<Vec<u8>>(16);
     let silence_chunks = args.tail_silence_secs as usize * 10;
-    tokio::spawn(async move {
+    let producer = tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_millis(100));
-        let mut chunks = pcm.chunks(CHUNK_BYTES);
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut silence_left = silence_chunks;
         loop {
             interval.tick().await;
-            let chunk = match chunks.next() {
-                Some(c) => c.to_vec(),
+            let chunk = match pcm.next_chunk()? {
+                Some(c) => c,
                 None if silence_left > 0 => {
                     silence_left -= 1;
                     vec![0u8; CHUNK_BYTES]
@@ -55,6 +59,7 @@ pub async fn run(config: &Config, args: TranslateArgs) -> Result<()> {
                 break;
             }
         }
+        Ok::<_, anyhow::Error>(())
     });
 
     let sink: Box<dyn PcmSink> = match &args.decode_out {
@@ -62,12 +67,9 @@ pub async fn run(config: &Config, args: TranslateArgs) -> Result<()> {
         None => Box::new(NullSink),
     };
     let options = PipelineOptions {
-        simulate_disconnect_after: args
-            .simulate_disconnect_secs
-            .map(Duration::from_secs),
+        simulate_disconnect_after: args.simulate_disconnect_secs.map(Duration::from_secs),
         ..Default::default()
     };
-    let (handle, mut events) = Pipeline::start(config.clone(), audio_rx, sink, options);
 
     let started = Instant::now();
     let mut events_file = args
@@ -75,7 +77,10 @@ pub async fn run(config: &Config, args: TranslateArgs) -> Result<()> {
         .as_deref()
         .map(open_for_write)
         .transpose()?;
-    let deadline = Duration::from_secs(audio_secs as u64 + args.tail_silence_secs as u64 + 90);
+    let (handle, mut events) = Pipeline::start(config.clone(), audio_rx, sink, options);
+    let mut subtitles = crate::ui::Subtitles::default();
+    let deadline = tokio::time::Instant::now()
+        + Duration::from_secs(audio_secs as u64 + args.tail_silence_secs as u64 + 90);
 
     loop {
         let event = tokio::select! {
@@ -84,23 +89,21 @@ pub async fn run(config: &Config, args: TranslateArgs) -> Result<()> {
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 Err(e) => anyhow::bail!("event channel error: {e}"),
             },
-            _ = tokio::time::sleep(deadline) => {
-                println!("⚠ 总超时，强制结束");
-                break;
+            _ = tokio::time::sleep_until(deadline) => {
+                handle.abort();
+                anyhow::bail!("翻译超时");
             }
         };
         if let Some(f) = events_file.as_mut() {
             write_event_jsonl(f, started.elapsed().as_millis() as u64, &event)?;
         }
-        crate::ui::print_event(&event);
-        if matches!(
-            event,
-            SessionEvent::Finished | SessionEvent::Fatal { .. }
-        ) {
+        subtitles.print(&event);
+        if matches!(event, SessionEvent::Finished | SessionEvent::Fatal { .. }) {
             break;
         }
     }
 
+    producer.await??;
     match handle.await {
         Ok(Ok(())) => Ok(()),
         Ok(Err(e)) => Err(e.into()),
@@ -108,67 +111,9 @@ pub async fn run(config: &Config, args: TranslateArgs) -> Result<()> {
     }
 }
 
-fn open_for_write(path: &Path) -> Result<std::fs::File> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::File::create(path).with_context(|| format!("cannot create {}", path.display()))
-}
-
 fn write_event_jsonl(f: &mut std::fs::File, elapsed_ms: u64, event: &SessionEvent) -> Result<()> {
-    let mut record = json!({ "t_ms": elapsed_ms });
-    let name = match event {
-        SessionEvent::Connecting => "Connecting",
-        SessionEvent::Connected { logid } => {
-            record["logid"] = json!(logid);
-            "Connected"
-        }
-        SessionEvent::SessionStarted { session_id } => {
-            record["session_id"] = json!(session_id);
-            "SessionStarted"
-        }
-        SessionEvent::SourcePartial { text } => {
-            record["text"] = json!(text);
-            "SourcePartial"
-        }
-        SessionEvent::SourceFinal {
-            text,
-            start_ms,
-            end_ms,
-        } => {
-            record["text"] = json!(text);
-            record["start_ms"] = json!(start_ms);
-            record["end_ms"] = json!(end_ms);
-            "SourceFinal"
-        }
-        SessionEvent::TranslationPartial { text } => {
-            record["text"] = json!(text);
-            "TranslationPartial"
-        }
-        SessionEvent::TranslationFinal {
-            text,
-            start_ms,
-            end_ms,
-        } => {
-            record["text"] = json!(text);
-            record["start_ms"] = json!(start_ms);
-            record["end_ms"] = json!(end_ms);
-            "TranslationFinal"
-        }
-        SessionEvent::TtsSentenceStart => "TtsSentenceStart",
-        SessionEvent::TtsSentenceEnd => "TtsSentenceEnd",
-        SessionEvent::Reconnecting { attempt, reason, .. } => {
-            record["attempt"] = json!(attempt);
-            record["reason"] = json!(reason);
-            "Reconnecting"
-        }
-        SessionEvent::Fatal { message, .. } => {
-            record["message"] = json!(message);
-            "Fatal"
-        }
-        SessionEvent::Finished => "Finished",
-    };
-    record["name"] = json!(name);
+    let mut record = serde_json::to_value(event)?;
+    record["t_ms"] = json!(elapsed_ms);
     writeln!(f, "{record}")?;
     Ok(())
 }
@@ -190,7 +135,10 @@ impl WavSink {
             sample_format: hound::SampleFormat::Int,
         };
         Ok(Self {
-            writer: Some(hound::WavWriter::create(path, spec)?),
+            writer: Some(hound::WavWriter::new(
+                std::io::BufWriter::new(open_for_write(path)?),
+                spec,
+            )?),
             samples: 0,
             sentences: 0,
             path: path.to_path_buf(),
@@ -199,24 +147,24 @@ impl WavSink {
 }
 
 impl PcmSink for WavSink {
-    fn push(&mut self, pcm: &[i16]) {
+    fn push(&mut self, pcm: &[i16]) -> Result<(), String> {
         if let Some(w) = self.writer.as_mut() {
             for &s in pcm {
-                let _ = w.write_sample(s);
+                w.write_sample(s)
+                    .map_err(|e| format!("写入译音失败。{e}"))?;
             }
             self.samples += pcm.len() as u64;
         }
+        Ok(())
     }
 
     fn sentence_end(&mut self) {
         self.sentences += 1;
     }
-}
 
-impl Drop for WavSink {
-    fn drop(&mut self) {
+    fn finish(&mut self) -> Result<(), String> {
         if let Some(w) = self.writer.take() {
-            let _ = w.finalize();
+            w.finalize().map_err(|e| format!("保存译音失败。{e}"))?;
         }
         println!(
             "♪ 译文语音已写入 {} ({} 句, {:.1}s)",
@@ -224,5 +172,6 @@ impl Drop for WavSink {
             self.sentences,
             self.samples as f64 / TTS_SAMPLE_RATE as f64
         );
+        Ok(())
     }
 }

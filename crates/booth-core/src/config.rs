@@ -18,8 +18,6 @@ pub const DEFAULT_RESOURCE_ID: &str = "volc.service_type.10053";
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
-    #[error("config file not found: {0}")]
-    NotFound(PathBuf),
     #[error("failed to read {path}: {source}")]
     Io {
         path: PathBuf,
@@ -30,8 +28,12 @@ pub enum ConfigError {
         path: PathBuf,
         source: serde_json::Error,
     },
-    #[error("missing required config field: {0}")]
+    #[error("请填写 {0}")]
     MissingField(&'static str),
+    #[error("请检查 {0}，其中含有无效字符")]
+    InvalidField(&'static str),
+    #[error("原文和译文请选择不同的语言")]
+    SameLanguage,
 }
 
 /// Translation mode sent in `ReqParams.mode`.
@@ -55,7 +57,7 @@ impl Mode {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
     pub app_key: String,
@@ -64,6 +66,9 @@ pub struct Config {
     pub source_language: String,
     pub target_language: String,
     pub mode: Mode,
+    pub show_source_text: bool,
+    pub auto_scroll: bool,
+    pub keep_original: bool,
     /// Unrecognized keys (GUI preferences etc.) — preserved on save.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
@@ -78,6 +83,9 @@ impl Default for Config {
             source_language: "en".to_string(),
             target_language: "zh".to_string(),
             mode: Mode::default(),
+            show_source_text: true,
+            auto_scroll: true,
+            keep_original: false,
             extra: serde_json::Map::new(),
         }
     }
@@ -92,21 +100,24 @@ impl Config {
             .join("config.json")
     }
 
-    /// Load from `path`, apply env overrides, and validate credentials.
+    /// Read the on-disk settings without importing process credentials.
+    fn read_file(path: &Path) -> Result<Self, ConfigError> {
+        match std::fs::read_to_string(path) {
+            Ok(text) => serde_json::from_str(&text).map_err(|source| ConfigError::Parse {
+                path: path.into(),
+                source,
+            }),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(source) => Err(ConfigError::Io {
+                path: path.into(),
+                source,
+            }),
+        }
+    }
+
     pub fn load(path: &Path) -> Result<Self, ConfigError> {
-        let mut config = if path.exists() {
-            let text = std::fs::read_to_string(path).map_err(|source| ConfigError::Io {
-                path: path.to_path_buf(),
-                source,
-            })?;
-            serde_json::from_str(&text).map_err(|source| ConfigError::Parse {
-                path: path.to_path_buf(),
-                source,
-            })?
-        } else {
-            Config::default()
-        };
-        config.apply_env_overrides();
+        let mut config = Self::read_file(path)?;
+        config.apply_overrides_from(|k| std::env::var(k).ok());
         Ok(config)
     }
 
@@ -119,34 +130,65 @@ impl Config {
     }
 
     pub fn validate(&self) -> Result<(), ConfigError> {
-        if self.app_key.is_empty() {
-            return Err(ConfigError::MissingField("app_key"));
+        for (name, value) in [
+            ("app_key", &self.app_key),
+            ("access_key", &self.access_key),
+            ("resource_id", &self.resource_id),
+            ("source_language", &self.source_language),
+            ("target_language", &self.target_language),
+        ] {
+            if value.trim().is_empty() {
+                return Err(ConfigError::MissingField(name));
+            }
+            if !value.bytes().all(|b| b.is_ascii_graphic()) {
+                return Err(ConfigError::InvalidField(name));
+            }
         }
-        if self.access_key.is_empty() {
-            return Err(ConfigError::MissingField("access_key"));
-        }
-        if self.resource_id.is_empty() {
-            return Err(ConfigError::MissingField("resource_id"));
+        if self
+            .source_language
+            .eq_ignore_ascii_case(&self.target_language)
+        {
+            return Err(ConfigError::SameLanguage);
         }
         Ok(())
     }
 
     pub fn save(&self, path: &Path) -> Result<(), ConfigError> {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|source| ConfigError::Io {
-                path: path.to_path_buf(),
-                source,
-            })?;
-        }
-        let text = serde_json::to_string_pretty(self).expect("config serialization cannot fail");
-        std::fs::write(path, text).map_err(|source| ConfigError::Io {
-            path: path.to_path_buf(),
-            source,
-        })
+        self.save_with_env(path, |k| std::env::var(k).is_ok())
     }
 
-    fn apply_env_overrides(&mut self) {
-        self.apply_overrides_from(|k| std::env::var(k).ok());
+    fn save_with_env(
+        &self,
+        path: &Path,
+        overridden: impl Fn(&str) -> bool,
+    ) -> Result<(), ConfigError> {
+        // Never overwrite a malformed file or copy runtime secrets to disk.
+        let stored = Self::read_file(path)?;
+        let mut output = self.clone();
+        if overridden("BOOTH_APP_KEY") {
+            output.app_key = stored.app_key;
+        }
+        if overridden("BOOTH_ACCESS_KEY") {
+            output.access_key = stored.access_key;
+        }
+        if overridden("BOOTH_RESOURCE_ID") {
+            output.resource_id = stored.resource_id;
+        }
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let io = |source| ConfigError::Io {
+            path: path.into(),
+            source,
+        };
+        std::fs::create_dir_all(parent).map_err(io)?;
+        // Same-directory atomic rename, owner-only permissions on Unix.
+        let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(io)?;
+        serde_json::to_writer_pretty(&mut temp, &output).map_err(|e| io(e.into()))?;
+        temp.as_file().sync_all().map_err(io)?;
+        temp.persist(path).map_err(|e| io(e.error))?;
+        Ok(())
     }
 
     fn apply_overrides_from(&mut self, get: impl Fn(&str) -> Option<String>) {
@@ -183,7 +225,7 @@ mod tests {
 
     #[test]
     fn loads_python_written_config() {
-        // Exactly what the Python AppConfig.save() writes today.
+        // Settings written by the v1 desktop app.
         let dir = tempfile::tempdir().unwrap();
         let path = write_json(
             &dir,
@@ -196,12 +238,13 @@ mod tests {
                 "onboarding_completed": true
             }"#,
         );
-        let c = Config::load_validated(&path).unwrap();
+        let c = Config::read_file(&path).unwrap();
+        c.validate().unwrap();
         assert_eq!(c.app_key, "ak");
         assert_eq!(c.mode, Mode::S2s); // absent -> default
         assert_eq!(c.source_language, "en");
-        // GUI keys preserved in extra
-        assert_eq!(c.extra["auto_scroll"], serde_json::json!(false));
+        assert!(!c.auto_scroll);
+        assert!(c.show_source_text);
     }
 
     #[test]
@@ -234,14 +277,14 @@ mod tests {
     fn missing_credentials_fail_validation() {
         let dir = tempfile::tempdir().unwrap();
         let path = write_json(&dir, r#"{"app_key":"a"}"#);
-        let err = Config::load_validated(&path).unwrap_err();
+        let err = Config::read_file(&path).unwrap().validate().unwrap_err();
         assert!(matches!(err, ConfigError::MissingField("access_key")));
     }
 
     #[test]
     fn missing_file_yields_defaults_without_validation() {
         let dir = tempfile::tempdir().unwrap();
-        let c = Config::load(&dir.path().join("nope.json")).unwrap();
+        let c = Config::read_file(&dir.path().join("nope.json")).unwrap();
         assert!(c.app_key.is_empty());
     }
 
@@ -254,5 +297,47 @@ mod tests {
         };
         c.apply_overrides_from(|k| (k == "BOOTH_APP_KEY").then(|| "env_key".to_string()));
         assert_eq!(c.app_key, "env_key");
+    }
+
+    #[test]
+    fn settings_save_keeps_disk_credentials_private() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write_json(&dir, r#"{"access_key":"disk","other":7}"#);
+        let mut c = Config::read_file(&path).unwrap();
+        c.apply_overrides_from(|_| Some("runtime".into()));
+        c.keep_original = true;
+        c.save_with_env(&path, |_| true).unwrap();
+        let saved = Config::read_file(&path).unwrap();
+        assert_eq!(saved.access_key, "disk");
+        assert!(saved.app_key.is_empty());
+        assert_eq!(saved.resource_id, DEFAULT_RESOURCE_ID);
+        assert_eq!(saved.extra["other"], 7);
+        assert!(saved.keep_original);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        }
+    }
+
+    #[test]
+    fn bad_json_is_not_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write_json(&dir, "{");
+        assert!(Config::default().save(&path).is_err());
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "{");
+    }
+
+    #[test]
+    fn rejects_whitespace_and_identical_languages() {
+        let mut c = Config {
+            app_key: " ".into(),
+            access_key: "secret".into(),
+            ..Default::default()
+        };
+        assert!(c.validate().is_err());
+        c.app_key = "a".into();
+        c.target_language = "EN".into();
+        assert!(matches!(c.validate(), Err(ConfigError::SameLanguage)));
     }
 }

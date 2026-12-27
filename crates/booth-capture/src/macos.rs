@@ -3,9 +3,9 @@
 //! 全部 CoreAudio 对象由专属线程持有（与 playback.rs 同模式）：
 //! mono 全局 tap → 私有聚合设备（默认输出设备作时钟子设备）→ IOProc
 //! 把 f32 推入无锁环 → 本线程 20ms 一拍取出，经 Converter 重采样、
-//! 分块后 blocking_send 给调用方。
+//! 分块后通过有界通道交付。
 //!
-//! 坑（真机验证过，详见 REWRITE.md 阶段 3-spike）：
+//! 坑（真机验证过，详见 docs/DEVELOPMENT.md）：
 //! - 聚合设备必须有子设备提供时钟，否则 AudioDeviceStart 报 'nope'
 //!   （kAudioHardwareIllegalOperationError，不是权限错）
 //! - TCC 权限归因到负责进程；无权限时不报错、喂静音
@@ -14,7 +14,6 @@ use std::sync::mpsc as std_mpsc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use bytes::Bytes;
 use cidre::core_audio::aggregate_device_keys as agg_keys;
 use cidre::{cat, cf, core_audio as ca, ns, os};
 use tokio::sync::mpsc;
@@ -73,12 +72,15 @@ extern "C" fn io_proc(
     let Some(state) = state else {
         return os::Status::NO_ERR;
     };
-    // mono 全局 tap 实测只有 1 个 buffer（REWRITE.md）；满则丢，绝不阻塞音频线程。
+    // mono 全局 tap 实测只有 1 个 buffer；满则丢，绝不阻塞音频线程。
     if input_data.number_buffers >= 1 {
         let buf = &input_data.buffers[0];
-        if !buf.data.is_null() {
+        if !buf.data.is_null() && buf.number_channels > 0 {
             let samples = unsafe {
-                std::slice::from_raw_parts(buf.data as *const f32, (buf.data_bytes_size / 4) as usize)
+                std::slice::from_raw_parts(
+                    buf.data as *const f32,
+                    (buf.data_bytes_size / 4) as usize,
+                )
             };
             match buf.number_channels {
                 1 => {
@@ -120,19 +122,17 @@ struct Session {
 }
 
 fn open_session(config: &CaptureConfig) -> Result<Session, CaptureError> {
-    // 排除自己，避免译文播放被再次采集形成反馈循环。HAL 只认已注册过
-    // 音频活动的进程；查不到就带警告继续（调用方应先建播放流再开采集）。
+    // Never fall back to recording our own translated speech.
     let excluded = if config.exclude_own_process {
-        match ca::Process::with_pid(std::process::id() as i32) {
-            Ok(p) => {
-                let num = ns::Number::with_u32(p.0.0);
-                ns::Array::from_slice(&[num.as_ref()])
-            }
-            Err(e) => {
-                tracing::warn!("cannot resolve own audio process object ({e:?}); tap will include our own playback");
-                ns::Array::new()
-            }
+        let process = ca::Process::with_pid(std::process::id() as i32)
+            .map_err(|e| dev_err("无法排除自身播放，请重试或选择仅字幕模式", e))?;
+        if process.0 .0 == 0 {
+            return Err(CaptureError::Device(
+                "无法排除自身播放，请重试或选择仅字幕模式".into(),
+            ));
         }
+        let num = ns::Number::with_u32(process.0 .0);
+        ns::Array::from_slice(&[num.as_ref()])
     } else {
         ns::Array::new()
     };
@@ -143,6 +143,11 @@ fn open_session(config: &CaptureConfig) -> Result<Session, CaptureError> {
         .map_err(|e| dev_err("create tap", e))?;
     let asbd = tap.asbd().map_err(|e| dev_err("tap format", e))?;
     let src_rate = asbd.sample_rate as u32;
+    if src_rate == 0 {
+        return Err(CaptureError::Device(
+            "系统音频采样率无效，请检查输出设备".into(),
+        ));
+    }
     let tap_uid = tap.uid().map_err(|e| dev_err("tap uid", e))?;
 
     let output_uid = ca::System::default_output_device()
@@ -170,7 +175,8 @@ fn open_session(config: &CaptureConfig) -> Result<Session, CaptureError> {
     agg.set_full_sub_device_list(subs)
         .map_err(|e| dev_err("sub device list", e))?;
     let taps = cf::ArrayOf::<cf::String>::from_slice(&[tap_uid.as_ref()]);
-    agg.set_tap_list(&taps).map_err(|e| dev_err("tap list", e))?;
+    agg.set_tap_list(&taps)
+        .map_err(|e| dev_err("tap list", e))?;
 
     let (producer, consumer) = rtrb::RingBuffer::<f32>::new(src_rate as usize * RING_SECS);
     let mut io_state = Box::new(IoState { producer });
@@ -194,12 +200,14 @@ fn apply_mute(tap: &mut ca::TapGuard, mute: MuteBehavior) -> Result<(), CaptureE
     tap.set_desc(desc).map_err(|e| dev_err("set tap desc", e))
 }
 
-pub(crate) fn start(config: &CaptureConfig) -> Result<(Inner, mpsc::Receiver<Bytes>), CaptureError> {
+pub(crate) fn start(
+    config: &CaptureConfig,
+) -> Result<(Inner, mpsc::Receiver<Vec<u8>>), CaptureError> {
     let config = config.clone();
     let (init_tx, init_rx) = std_mpsc::channel();
     let (cmd_tx, cmd_rx) = std_mpsc::channel::<Cmd>();
-    // 1s 音频的积压上限；消费方（翻译流水线）跟不上时施加背压。
-    let (data_tx, data_rx) = mpsc::channel::<Bytes>(1000 / config.chunk_ms.max(1) as usize);
+    // 阻塞发送会使 Drop 在断网或停止期间卡死，最多积压一秒。
+    let (data_tx, data_rx) = mpsc::channel::<Vec<u8>>(1000 / config.chunk_ms as usize);
 
     let thread = std::thread::Builder::new()
         .name("booth-capture".into())
@@ -234,8 +242,13 @@ pub(crate) fn start(config: &CaptureConfig) -> Result<(Inner, mpsc::Receiver<Byt
                     scratch.push(s);
                 }
                 for chunk in converter.push(&scratch) {
-                    if data_tx.blocking_send(chunk).is_err() {
-                        break 'run; // 接收端没了，正常退出
+                    use mpsc::error::TrySendError;
+                    match data_tx.try_send(chunk) {
+                        Ok(()) => {}
+                        Err(TrySendError::Full(_)) => {
+                            tracing::debug!("capture queue full, dropped audio")
+                        }
+                        Err(TrySendError::Closed(_)) => break 'run,
                     }
                 }
             }

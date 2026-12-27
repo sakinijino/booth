@@ -1,6 +1,6 @@
 # Booth 重构计划：Python/BlackHole → Tauri v2 + Rust / Core Audio Tap
 
-（原计划文件在 Linux 机 `~/.claude/plans/`，2026-07-28 整理入库；进度跟踪见根目录 REWRITE.md）
+> 历史设计稿，保留早期方案和取舍。当前使用方法见 [README](../README.md)，实际实现和验证步骤见 [开发说明](DEVELOPMENT.md)。
 
 ## 背景与目标
 

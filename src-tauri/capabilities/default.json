@@ -3,9 +3,11 @@
   "identifier": "default",
   "description": "enables the default permissions",
   "windows": [
-    "main"
+    "main",
+    "captions"
   ],
   "permissions": [
-    "core:default"
+    "core:default",
+    "core:window:allow-set-always-on-top"
   ]
 }

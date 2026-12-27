@@ -6,11 +6,11 @@
 //! CATapDescription → AudioHardwareCreateProcessTap → aggregate device →
 //! IOProc → resample/chunk (`convert.rs`).
 
+#[cfg(any(target_os = "macos", test))]
 mod convert;
 #[cfg(target_os = "macos")]
 mod macos;
 
-use bytes::Bytes;
 use tokio::sync::mpsc;
 
 /// What happens to the original system audio while the tap is active.
@@ -98,12 +98,22 @@ pub fn is_supported() -> bool {
 ///
 /// Note: if the system-audio-recording permission is missing, macOS does not
 /// fail — it silently delivers silence. Callers that can should check for an
-/// all-zero first second and warn (TCC attribution caveats in REWRITE.md).
+/// sustained all-zero stream and warn (TCC attribution caveats in REWRITE.md).
 pub fn start(
     config: CaptureConfig,
-) -> Result<(CaptureHandle, mpsc::Receiver<Bytes>), CaptureError> {
+) -> Result<(CaptureHandle, mpsc::Receiver<Vec<u8>>), CaptureError> {
     #[cfg(target_os = "macos")]
     {
+        if !is_supported() {
+            return Err(CaptureError::Unsupported);
+        }
+        if !(1000..=384_000).contains(&config.target_sample_rate)
+            || !(1..=1000).contains(&config.chunk_ms)
+        {
+            return Err(CaptureError::Device(
+                "invalid sample rate or chunk duration".into(),
+            ));
+        }
         let (inner, rx) = macos::start(&config)?;
         Ok((CaptureHandle { inner }, rx))
     }

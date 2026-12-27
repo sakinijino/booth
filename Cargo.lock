@@ -245,7 +245,7 @@ dependencies = [
 
 [[package]]
 name = "booth-app"
-version = "2.0.0-dev"
+version = "2.0.0"
 dependencies = [
  "booth-capture",
  "booth-core",
@@ -253,16 +253,15 @@ dependencies = [
  "serde_json",
  "tauri",
  "tauri-build",
+ "tempfile",
  "tokio",
- "tracing",
  "tracing-subscriber",
 ]
 
 [[package]]
 name = "booth-capture"
-version = "2.0.0-dev"
+version = "2.0.0"
 dependencies = [
- "bytes",
  "cidre",
  "rtrb",
  "thiserror 2.0.19",
@@ -272,12 +271,11 @@ dependencies = [
 
 [[package]]
 name = "booth-cli"
-version = "2.0.0-dev"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "booth-capture",
  "booth-core",
- "booth-proto",
  "clap",
  "hound",
  "serde_json",
@@ -288,10 +286,10 @@ dependencies = [
 
 [[package]]
 name = "booth-core"
-version = "2.0.0-dev"
+version = "2.0.0"
 dependencies = [
+ "booth-capture",
  "booth-proto",
- "bytes",
  "cpal",
  "dirs",
  "futures-util",
@@ -311,7 +309,7 @@ dependencies = [
 
 [[package]]
 name = "booth-proto"
-version = "2.0.0-dev"
+version = "2.0.0"
 dependencies = [
  "prost",
  "prost-build",
@@ -515,9 +513,6 @@ checksum = "c9a2eb741d079bcf0b7563d1616df85716005cac263484ef457e2f7234541f23"
 dependencies = [
  "cc",
  "cidre-macros",
- "half",
- "parking_lot",
- "tokio",
 ]
 
 [[package]]
@@ -727,12 +722,6 @@ name = "crossbeam-utils"
 version = "0.8.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "61803da095bee82a81bb1a452ecc25d3b2f1416d1897eb86430c6159ef717c17"
-
-[[package]]
-name = "crunchy"
-version = "0.2.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
 
 [[package]]
 name = "crypto-common"
@@ -1521,17 +1510,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
-]
-
-[[package]]
-name = "half"
-version = "2.7.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ea2d84b969582b4b1864a92dc5d27cd2b77b622a8d79306834f1be5ba20d84b"
-dependencies = [
- "cfg-if",
- "crunchy",
- "zerocopy",
 ]
 
 [[package]]

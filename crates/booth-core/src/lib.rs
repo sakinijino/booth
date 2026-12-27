@@ -1,13 +1,13 @@
 //! Booth core: Volcano AST protocol client, translation pipeline, config.
 //!
-//! This crate has no GUI or macOS dependencies — it builds and its tests run
-//! on Linux, where the protocol can be exercised end-to-end with real
-//! credentials via `booth-cli`.
+//! Shared by the headless CLI and the desktop app. Only live capture and
+//! playback depend on macOS. The protocol and WAV path are portable.
 
 pub mod client;
 pub mod config;
 pub mod decode;
 pub mod frames;
+pub mod live;
 pub mod pipeline;
 #[cfg(target_os = "macos")]
 pub mod playback;

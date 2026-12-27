@@ -1,7 +1,7 @@
 # Core Audio Process Tap spike（阶段 3 参考存档）
 
 2026-07-28 在 macOS 26.5.2 真机验证通过的独立 spike 工程，证明无需 BlackHole /
-SwitchAudioSource 即可捕获系统音频。结论与坑详见根目录 REWRITE.md 阶段 3-spike 一节。
+SwitchAudioSource 即可捕获系统音频。结论与坑详见上级目录 DEVELOPMENT.md 的会话和音频一节。
 
 复现：把本目录四个文件放进 `cargo new tap-spike` 的对应位置
 （`main.rs` → `src/main.rs`），`cargo build` 后直接运行。
