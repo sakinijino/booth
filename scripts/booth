@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run from any directory. Only the source build needs Rust and Node.
+# Run from any directory. Each platform only needs its own toolchain.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 command_name=${1:-run}
@@ -18,6 +18,22 @@ prepare_ui() {
 }
 
 case "$command_name" in
+  android)
+    if [[ -z "${JAVA_HOME:-}" && -x "/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/java" ]]; then
+      export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+    fi
+    if [[ -z "${ANDROID_HOME:-}" && -d "$HOME/Library/Android/sdk" ]]; then
+      export ANDROID_HOME="$HOME/Library/Android/sdk"
+    fi
+    cd android
+    case "${2:-build}" in
+      build) exec ./gradlew :app:assembleDebug ;;
+      install) exec ./gradlew :app:installDebug ;;
+      check) exec ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug ;;
+      device-test) exec ./gradlew :app:connectedDebugAndroidTest ;;
+      *) echo "用法：scripts/booth android [build|install|check|device-test]" >&2; exit 2 ;;
+    esac
+    ;;
   demo)
     prepare_ui
     cd ui
@@ -29,7 +45,7 @@ case "$command_name" in
     prepare_ui
     ;;
   *)
-    echo "用法：scripts/booth [run|build|dev|demo|check]" >&2
+    echo "用法：scripts/booth [run|build|dev|demo|check|android]" >&2
     exit 2
     ;;
 esac

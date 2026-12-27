@@ -39,6 +39,7 @@ class MainActivity : Activity() {
         waitingForOverlay = state?.getBoolean("overlay") == true
         demoHistory = state?.getBoolean("demo") == true
         screen = BoothScreen(this)
+        setContentView(screen)
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false)
             window.insetsController?.setSystemBarsAppearance(
@@ -56,7 +57,6 @@ class MainActivity : Activity() {
             window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
                 View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         }
-        setContentView(screen)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -164,11 +164,14 @@ class MainActivity : Activity() {
             .setPositiveButton("清空") { _, _ -> if (!Booth.active) Booth.clear() }.show()
     }
 
-    private fun explainCapture() {
+    internal fun checkAudio() = explainCapture(true)
+
+    private fun explainCapture(checkOnly: Boolean = false) {
         AlertDialog.Builder(this)
-            .setTitle("翻译设备正在播放的声音")
+            .setTitle(if (checkOnly) "检测系统音频" else "翻译设备正在播放的声音")
             .setMessage(
-                "Booth 会将允许采集的应用音频发送至火山引擎，可能产生费用。请确保已获得许可。\n\n" +
+                if (checkOnly) "授权后请切换到目标应用并播放一段视频。Booth 会在本机检测 30 秒。可通过浮动字幕查看结果，或返回此处查看。\n\n只检测播放音频，不采集麦克风或画面，不保存、不上传。"
+                else "Booth 会将允许采集的应用音频发送至火山引擎，可能产生费用。请确保已获得许可。\n\n" +
                     "Android 会请求麦克风和屏幕共享权限。Booth 只采集播放音频，不录制麦克风或画面。部分应用会限制采集。\n\n" +
                     "切换应用后翻译会继续。可在通知或 Booth 中停止翻译。"
             )
@@ -177,17 +180,17 @@ class MainActivity : Activity() {
                 val permissions = mutableListOf(Manifest.permission.RECORD_AUDIO)
                 if (Build.VERSION.SDK_INT >= 33) permissions.add(Manifest.permission.POST_NOTIFICATIONS)
                 val missing = permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-                if (missing.isEmpty()) requestProjection()
-                else requestPermissions(missing.toTypedArray(), AUDIO)
+                if (missing.isEmpty()) requestProjection(checkOnly)
+                else requestPermissions(missing.toTypedArray(), if (checkOnly) TEST_AUDIO else AUDIO)
             }.show()
     }
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, grants: IntArray) {
         super.onRequestPermissionsResult(code, permissions, grants)
-        if (code != AUDIO || grants.isEmpty()) return
+        if ((code != AUDIO && code != TEST_AUDIO) || grants.isEmpty()) return
         // Notification permission is optional, playback capture permission is mandatory.
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            requestProjection()
+            requestProjection(code == TEST_AUDIO)
         } else {
             AlertDialog.Builder(this)
                 .setTitle("需要录音权限")
@@ -201,13 +204,13 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun requestProjection() {
+    private fun requestProjection(checkOnly: Boolean) {
         try {
             val manager = checkNotNull(getSystemService(MediaProjectionManager::class.java))
             val intent = if (Build.VERSION.SDK_INT >= 34) {
                 manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
             } else manager.createScreenCaptureIntent()
-            startActivityForResult(intent, PROJECTION)
+            startActivityForResult(intent, if (checkOnly) TEST_PROJECTION else PROJECTION)
         } catch (_: Exception) {
             notifyUser("无法请求屏幕共享，请检查设备的录制限制")
         }
@@ -215,13 +218,13 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
         super.onActivityResult(code, result, data)
-        if (code != PROJECTION || Booth.active) return
+        if ((code != PROJECTION && code != TEST_PROJECTION) || Booth.active) return
         if (result != RESULT_OK || data == null) {
             notifyUser("未授权屏幕共享，未开始翻译")
             return
         }
         try {
-            CaptureService.start(this, result, data)
+            CaptureService.start(this, result, data, code == TEST_PROJECTION)
         } catch (_: Exception) {
             notifyUser("无法启动音频采集，请重试")
         }
@@ -252,6 +255,8 @@ class MainActivity : Activity() {
     private companion object {
         const val AUDIO = 1
         const val PROJECTION = 2
+        const val TEST_AUDIO = 3
+        const val TEST_PROJECTION = 4
     }
 }
 

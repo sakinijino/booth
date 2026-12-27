@@ -107,7 +107,8 @@ internal class TranscriptView(private val host: MainActivity) : LinearLayout(hos
             add(0, 1, 0, "显示原文").setCheckable(true).isChecked = c.showSource
             add(0, 2, 1, "自动滚动").setCheckable(true).isChecked = c.autoScroll
             if (!Booth.active) {
-                add(0, 3, 2, "体验离线字幕")
+                add(0, 5, 2, "检测系统音频")
+                add(0, 3, 3, "体验离线字幕")
                 if (rows.count > 0) add(0, 4, 3, "清空记录")
             }
         }
@@ -117,6 +118,7 @@ internal class TranscriptView(private val host: MainActivity) : LinearLayout(hos
                 2 -> if (host.save(c.copy(autoScroll = !c.autoScroll)) && !c.autoScroll) bottom()
                 3 -> host.demo()
                 4 -> host.clearHistory()
+                5 -> host.checkAudio()
             }
             true
         }
@@ -142,11 +144,13 @@ internal class TranscriptView(private val host: MainActivity) : LinearLayout(hos
             following = true
             latest.visible(false)
             prompt.text = when {
+                Booth.phase == Phase.CHECKING -> Booth.status
                 active -> "正在等待声音"
                 ready -> "准备好开始同传了"
                 else -> "听懂正在播放的内容"
             }
             message.text = when {
+                Booth.phase == Phase.CHECKING -> "检测最长 30 秒，期间不保存、不上传音频。"
                 active -> "播放一段视频或音频，字幕会显示在这里。"
                 ready -> "播放视频或音频，点击「开始翻译」即可。"
                 else -> "配置火山引擎 AST 服务，即可实时翻译其他应用播放的声音。"
@@ -215,9 +219,13 @@ private class Wave(context: Context) : View(context) {
     private val bars = intArrayOf(4,6,11,7,16,24,11,18,38,55,34,20,43,70,44,23,15,31,49,35,17,24,12,8,14,6,4)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
 
+    private var gradient: LinearGradient? = null
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        gradient = LinearGradient(0f, 0f, 0f, h.toFloat(), 0xff27c6a6.toInt(), 0xff058976.toInt(), Shader.TileMode.CLAMP)
+    }
+
     override fun onDraw(canvas: Canvas) {
         val unit = minOf(width / 214f, height / 74f)
-        val gradient = LinearGradient(0f, 0f, 0f, height.toFloat(), 0xff27c6a6.toInt(), 0xff058976.toInt(), Shader.TileMode.CLAMP)
         paint.strokeWidth = unit * 4
         for ((i, h) in bars.withIndex()) {
             paint.shader = if (i == 16) null else gradient

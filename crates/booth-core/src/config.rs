@@ -145,7 +145,7 @@ impl Config {
     /// Files predating auth_mode keep their legacy credentials. A fresh
     /// setup or a file with an API key defaults to single-key authentication.
     pub fn auth_mode(&self) -> AuthMode {
-        self.auth_mode.unwrap_or_else(|| {
+        self.auth_mode.unwrap_or({
             if !self.api_key.is_empty() || (self.app_key.is_empty() && self.access_key.is_empty()) {
                 AuthMode::ApiKey
             } else {

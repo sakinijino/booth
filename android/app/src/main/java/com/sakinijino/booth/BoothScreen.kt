@@ -188,9 +188,10 @@ internal class BoothScreen(private val host: MainActivity) : LinearLayout(host) 
             dot.background = host.rounded(fg, 6)
             status.setTextColor(fg)
         }
-        alert.visible(warning)
-        if (warning && alert.text != Booth.status) {
-            alert.text = Booth.status
+        val note = if (warning) Booth.status else Booth.captureResult
+        alert.visible(note != null)
+        if (note != null && alert.text != note) {
+            alert.text = note
             alert.background = host.rounded(if (error) Ink.blush else Ink.soft, 12)
             alert.setTextColor(if (error) Ink.danger else Ink.teal)
         }
@@ -199,7 +200,8 @@ internal class BoothScreen(private val host: MainActivity) : LinearLayout(host) 
 
     private fun renderControls(c: BoothConfig, phase: Phase) {
         val demo = phase == Phase.DEMO
-        val audio = c.mode == "s2s" && !demo
+        val check = phase == Phase.CHECKING
+        val audio = c.mode == "s2s" && !demo && !check
         val locked = Booth.active
         source.update(if (demo) "英语" else languages[c.source] ?: c.source)
         target.update(if (demo) "中文" else languages[c.target] ?: c.target)
@@ -215,7 +217,7 @@ internal class BoothScreen(private val host: MainActivity) : LinearLayout(host) 
         }
         sound.visible(audio)
         hint.visible(!audio)
-        hint.text = if (demo) "示例回放 · 不采集声音" else "仅显示字幕，保留系统原声"
+        hint.text = if (check) "本机检测 · 不上传音频" else if (demo) "示例回放 · 不采集声音" else "仅显示字幕，保留系统原声"
         if (!volume.isPressed) {
             volume.progress = c.volume
             percent.text = "${c.volume}%"
@@ -224,6 +226,7 @@ internal class BoothScreen(private val host: MainActivity) : LinearLayout(host) 
         if (locked) {
             launch.style(Ink.danger, Ink.blush)
             launch.update(when (phase) {
+                Phase.CHECKING -> "停止检测"
                 Phase.DEMO -> "停止演示"
                 Phase.STOPPING -> "正在停止"
                 else -> "停止翻译"

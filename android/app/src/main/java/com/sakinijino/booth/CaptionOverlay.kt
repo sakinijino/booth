@@ -183,6 +183,11 @@ class CaptionOverlay(context: Context) : ComponentCallbacks {
             else -> Booth.status
         }
         val bilingual = Booth.config.showSource
+        if (Booth.phase == Phase.CHECKING) {
+            status.text = "Booth · 本机检测"
+            captions.text = if (Booth.heardAudio) "已检测到播放音频" else "请在目标应用播放音频…"
+            return
+        }
         val entries = Booth.entries.takeLast(30)
         val text = SpannableStringBuilder()
         fun line(value: String, color: Int, scale: Float) {
@@ -248,6 +253,7 @@ class CaptionOverlay(context: Context) : ComponentCallbacks {
         root.post { if (visible) resize() }
     }
 
+    @Suppress("OVERRIDE_DEPRECATION")
     override fun onLowMemory() = Unit
 
     @Suppress("DEPRECATION")

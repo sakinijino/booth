@@ -32,11 +32,11 @@ class CaptureService : Service() {
         private const val STOP = "com.sakinijino.booth.STOP"
         private const val NOTIFICATION_ID = 1
 
-        fun start(context: Context, resultCode: Int, data: Intent) {
+        fun start(context: Context, resultCode: Int, data: Intent, checkOnly: Boolean) {
             require(resultCode == Activity.RESULT_OK)
             context.startForegroundService(
                 Intent(context, CaptureService::class.java).setAction(START)
-                    .putExtra("projection", data)
+                    .putExtra("projection", data).putExtra("checkOnly", checkOnly)
             )
         }
 
@@ -56,10 +56,11 @@ class CaptureService : Service() {
         if (current != null) {
             if (intent?.action == STOP) current.finish()
         } else if (intent?.action == START && !Booth.active) {
-            val next = Session()
+            val checkOnly = intent.getBooleanExtra("checkOnly", false)
+            val next = Session(checkOnly)
             session = next
             try {
-                startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+                startForeground(NOTIFICATION_ID, notification(checkOnly), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
                 val grant = requireNotNull(intent.getParcelableExtra<Intent>("projection"))
                 next.start(grant)
             } catch (_: SecurityException) {
@@ -78,7 +79,7 @@ class CaptureService : Service() {
         super.onDestroy()
     }
 
-    private fun notification(): Notification {
+    private fun notification(checkOnly: Boolean): Notification {
         getSystemService(NotificationManager::class.java)!!.createNotificationChannel(
             NotificationChannel(CHANNEL, "实时翻译", NotificationManager.IMPORTANCE_LOW)
         )
@@ -93,12 +94,12 @@ class CaptureService : Service() {
         )
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Booth · 实时翻译")
-            .setContentText("正在翻译设备播放的声音，点按查看字幕")
+            .setContentTitle(if (checkOnly) "Booth · 检测系统音频" else "Booth · 实时翻译")
+            .setContentText(if (checkOnly) "仅在本机检测，不保存、不上传" else "正在翻译设备播放的声音，点按查看字幕")
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)
             .setContentIntent(open)
-            .addAction(Notification.Action.Builder(null, "停止翻译", stop).build())
+            .addAction(Notification.Action.Builder(null, if (checkOnly) "停止检测" else "停止翻译", stop).build())
             .apply {
                 if (Build.VERSION.SDK_INT >= 31) {
                     setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
@@ -108,21 +109,25 @@ class CaptureService : Service() {
     }
 
     // State transitions and ownership are serialized on main. Only the recorder thread reads capturing.
-    private inner class Session : MediaProjection.Callback() {
+    private inner class Session(private val checkOnly: Boolean) : MediaProjection.Callback() {
         private var projection: MediaProjection? = null
         private var client: AstClient? = null
         @Volatile private var capturing = false
-        private val timeout = Runnable { end("等待尾句超时，翻译已停止。") }
+        private val timeout = Runnable { end(if (checkOnly) null else "等待尾句超时，翻译已停止。") }
 
         fun start(grant: Intent) {
             val token = requireNotNull(getSystemService(MediaProjectionManager::class.java)!!
                 .getMediaProjection(Activity.RESULT_OK, grant))
             projection = token
             token.registerCallback(this, main)
-            val stream = Booth.beginLive(::end)
+            val stream = if (checkOnly) {
+                Booth.beginCheck()
+                main.postDelayed(timeout, 30_000)
+                null
+            } else Booth.beginLive(::end)
             client = stream
             capturing = true
-            stream.start()
+            stream?.start()
             thread(name = "Booth playback capture") {
                 try {
                     capture(token, stream)
@@ -138,7 +143,7 @@ class CaptureService : Service() {
             main.post { if (capturing) end(message) }
         }
 
-        private fun capture(token: MediaProjection, stream: AstClient) {
+        private fun capture(token: MediaProjection, stream: AstClient?) {
             if (!capturing) return
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 throw SecurityException()
@@ -166,6 +171,7 @@ class CaptureService : Service() {
                 recorder.startRecording()
                 check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
                 val frames = PlaybackFrames()
+                var heardAudio = false
                 var lastRead = SystemClock.elapsedRealtime()
                 // Nonblocking reads keep recorder lifetime confined to this thread even on revocation.
                 while (capturing) {
@@ -179,6 +185,13 @@ class CaptureService : Service() {
                     lastRead = SystemClock.elapsedRealtime()
                     val pcm = frames.advance(count) ?: continue
                     if (!capturing) break
+                    if (stream == null) {
+                        if (!heardAudio && pcm.any { it != 0.toByte() }) {
+                            heardAudio = true
+                            main.post { if (capturing) Booth.detectedPlayback() }
+                        }
+                        continue
+                    }
                     frames.silenceChange?.let { silent ->
                         main.post { if (capturing) Booth.setSilent(silent) }
                     }
@@ -197,6 +210,7 @@ class CaptureService : Service() {
 
         fun finish() {
             if (!capturing) return
+            if (checkOnly) return end(null)
             stopCapture()
             Booth.stopping()
             main.postDelayed(timeout, 5_000)

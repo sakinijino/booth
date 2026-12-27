@@ -19,8 +19,14 @@ internal object AstProtocol {
 
     fun handshake(config: BoothConfig): Request = Request.Builder()
         .url("wss://openspeech.bytedance.com/api/v4/ast/v2/translate")
-        .header("X-Api-App-Key", config.appKey.trim())
-        .header("X-Api-Access-Key", config.accessKey.trim())
+        .apply {
+            if (config.singleKey) {
+                header("X-Api-Key", config.apiKey.trim())
+            } else {
+                header("X-Api-App-Key", config.appKey.trim())
+                header("X-Api-Access-Key", config.accessKey.trim())
+            }
+        }
         .header("X-Api-Resource-Id", config.resourceId.trim())
         .header("X-Api-Connect-Id", UUID.randomUUID().toString())
         .build()

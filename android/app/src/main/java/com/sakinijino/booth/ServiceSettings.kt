@@ -17,6 +17,11 @@ internal class ServiceSettings(private val host: MainActivity) {
     private val config = Booth.config
     private val dialog = Dialog(host)
     private val info = host.label("", 13)
+    private val api = field("API Key", config.apiKey.isNotEmpty())
+    private var singleKey = config.singleKey
+    private val switchMode = Action(host, "切换鉴权方式") { selectMode(!singleKey) }
+    private val single = host.column()
+    private val legacy = host.column()
     private val key = field("App Key", config.appKey.isNotEmpty())
     private val access = field("Access Key", config.accessKey.isNotEmpty())
     private val resource = field("Resource ID", false, false).apply { setText(config.resourceId) }
@@ -26,6 +31,15 @@ internal class ServiceSettings(private val host: MainActivity) {
 
     fun dismiss() = dialog.dismiss()
 
+    private fun selectMode(singleKey: Boolean) {
+        this.singleKey = singleKey
+        single.visible(singleKey)
+        legacy.visible(!singleKey)
+        switchMode.update(if (singleKey) "使用 App Key 和 Access Key" else "使用单个 API Key")
+        info.visible(false)
+    }
+
+    @Suppress("DEPRECATION")
     fun show(onDismiss: () -> Unit) {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val body = host.column().apply {
@@ -38,10 +52,19 @@ internal class ServiceSettings(private val host: MainActivity) {
                 }, 44, 44)
             })
             put(host.label("在火山引擎开通 AST 同声传译服务后，填入应用凭据。密钥保存在此设备上。", 14, Ink.secondary), top = 7)
-            for ((title, input) in listOf("App Key" to key, "Access Key" to access, "Resource ID" to resource)) {
-                put(host.label(title, 14, bold = true).apply { labelFor = input.id }, top = 18)
+            fun android.widget.LinearLayout.row(title: String, input: EditText) {
+                put(host.label(title, 14, bold = true).apply { labelFor = input.id }, top = 16)
                 put(input, MATCH, 49, top = 6)
             }
+            single.row("API Key", api)
+            legacy.row("App Key", key)
+            legacy.row("Access Key", access)
+            put(single)
+            put(legacy)
+            switchMode.style(Ink.teal)
+            put(switchMode, MATCH, 44)
+            selectMode(singleKey)
+            row("Resource ID", resource)
             put(host.label("测试连接不会采集声音。实时翻译会向火山引擎发送播放音频，可能产生服务费用。", 13, Ink.secondary).apply {
                 paddingDp(12, 12)
                 background = host.rounded(Ink.base, 12)
@@ -75,7 +98,7 @@ internal class ServiceSettings(private val host: MainActivity) {
         id = View.generateViewId()
         isSaveEnabled = false
         importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
-        importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO
+        if (android.os.Build.VERSION.SDK_INT >= 30) importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO
         inputType = InputType.TYPE_CLASS_TEXT or if (secret) InputType.TYPE_TEXT_VARIATION_PASSWORD
             else InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or
@@ -101,7 +124,8 @@ internal class ServiceSettings(private val host: MainActivity) {
     }
 
     private fun pending(value: Boolean) {
-        for (field in listOf(key, access, resource)) field.isEnabled = !value
+        for (field in listOf(api, key, access, resource)) field.isEnabled = !value
+        switchMode.available(!value)
         test.available(!value)
         save.available(!value)
         test.update(if (value) "正在连接…" else "测试连接")
@@ -109,12 +133,14 @@ internal class ServiceSettings(private val host: MainActivity) {
 
     private fun submit(testOnly: Boolean) {
         val draft = config.copy(
-            appKey = key.text.toString().trim().ifEmpty { config.appKey },
-            accessKey = access.text.toString().trim().ifEmpty { config.accessKey },
+            singleKey = singleKey,
+            apiKey = if (singleKey) api.text.toString().trim().ifEmpty { config.apiKey } else config.apiKey,
+            appKey = if (singleKey) config.appKey else key.text.toString().trim().ifEmpty { config.appKey },
+            accessKey = if (singleKey) config.accessKey else access.text.toString().trim().ifEmpty { config.accessKey },
             resourceId = resource.text.toString().trim(),
         )
         if (!draft.ready) {
-            message("请填写完整的 App Key、Access Key 和 Resource ID。", false)
+            message(if (singleKey) "请填写 API Key 和 Resource ID。" else "请填写 App Key、Access Key 和 Resource ID。", false)
             return
         }
         if (!testOnly) {
