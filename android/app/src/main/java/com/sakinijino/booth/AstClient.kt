@@ -79,7 +79,6 @@ class AstClient(
     private var liveSince: Long? = null
     private var hadSession = false
     private var finishing = false
-    private var draining = false
     private var started = false
 
     fun start() = worker.execute {
@@ -243,8 +242,6 @@ class AstClient(
     }
 
     private fun drain() {
-        if (draining) return
-        draining = true
         if (player == null) return complete()
         if (!finishing) deadline = worker.schedule({ complete() }, 15, TimeUnit.SECONDS)
         finishing = true

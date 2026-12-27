@@ -57,7 +57,16 @@ internal class SpeechPlayer(volume: Int, private val onError: () -> Unit) {
         }
     }
 
-    fun push(data: ByteArray) = enqueue { stream?.push(data) }
+    fun push(data: ByteArray) = enqueue {
+        try {
+            stream?.push(data)
+        } catch (_: OggOpus.InvalidStream) {
+            // Each sentence is independent. Ignore the damaged one and keep receiving captions.
+            stream = null
+            decoder?.release()
+            decoder = null
+        }
+    }
 
     fun endSentence() = enqueue { finishDecoder() }
 
