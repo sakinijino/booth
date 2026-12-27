@@ -1,0 +1,269 @@
+package com.sakinijino.booth
+
+import android.os.Handler
+import android.os.Looper
+import com.google.protobuf.InvalidProtocolBufferException
+import data.speech.ast.AstService.TranslateResponse
+import data.speech.event.Events.Type
+import okhttp3.OkHttpClient
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import java.util.ArrayDeque
+import java.util.UUID
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.net.ssl.SSLException
+
+/** One logical translation run. All socket/session state is owned by one short-lived worker. */
+class AstClient(
+    private val config: BoothConfig,
+    private val listener: AstListener,
+    private val sockets: WebSocket.Factory? = null,
+    private val probe: Boolean = false,
+) {
+    companion object {
+        private const val MAX_RETRIES = 10
+        private const val BACKLOG = 50 // most recent five seconds, including the reconnect handshake
+        private val http by lazy {
+            OkHttpClient.Builder()
+                .followRedirects(false)
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .writeTimeout(5, TimeUnit.SECONDS)
+                .pingInterval(20, TimeUnit.SECONDS)
+                .build()
+        }
+
+        /** A real, cancellable StartSession handshake without opening any audio devices. */
+        fun testConnection(config: BoothConfig, callback: (String?) -> Unit): () -> Unit {
+            val main = Handler(Looper.getMainLooper())
+            val canceled = AtomicBoolean()
+            val client = AstClient(config, object : AstListener {
+                fun result(error: String?) {
+                    main.post { if (!canceled.get()) callback(error) }
+                }
+                override fun onError(message: String) = result(message)
+                override fun onFinished() = result(null)
+                override fun onStarted() = Unit
+                override fun onReconnecting(attempt: Int, delayMs: Long) = Unit
+                override fun onCaption(source: Boolean, final: Boolean, text: String, startMs: Int, endMs: Int) = Unit
+            }, probe = true)
+            client.start()
+            return {
+                canceled.set(true)
+                client.close()
+            }
+        }
+    }
+
+    private val worker = ScheduledThreadPoolExecutor(1, { task -> Thread(task, "Booth-AST") },
+        ThreadPoolExecutor.DiscardPolicy()).apply {
+        executeExistingDelayedTasksAfterShutdownPolicy = false
+        removeOnCancelPolicy = true
+    }
+    private val player = if (!probe && config.mode == "s2s") {
+        SpeechPlayer(config.volume) { worker.execute { complete("无法播放译音，请检查音频设备或切换到仅字幕模式") } }
+    } else null
+    private val backlog = ArrayDeque<ByteArray>()
+    private var socket: WebSocket? = null
+    private var deadline: ScheduledFuture<*>? = null
+    private var logId: String? = null
+    private var sessionId = ""
+    private var attempt = 0
+    private var liveSince: Long? = null
+    private var hadSession = false
+    private var finishing = false
+    private var draining = false
+    private var started = false
+
+    fun start() = worker.execute {
+        if (started || worker.isShutdown) return@execute
+        started = true
+        if (config.ready) connect() else complete("请先填写完整的 API 凭据和资源 ID")
+    }
+
+    fun setVolume(percent: Int) {
+        player?.setVolume(percent)
+    }
+
+    fun sendAudio(pcm: ByteArray) {
+        if (pcm.size != AstProtocol.CHUNK_BYTES || worker.isShutdown) return
+        val chunk = pcm.copyOf() // capture may immediately reuse its read buffer
+        worker.execute {
+            if (!hadSession || finishing || worker.isShutdown) return@execute
+            if (backlog.size >= BACKLOG) backlog.removeFirst()
+            backlog.addLast(chunk)
+            flushAudio()
+        }
+    }
+
+    private fun flushAudio() {
+        val ws = socket ?: return
+        if (liveSince == null) return
+        while (backlog.isNotEmpty()) {
+            if (ws.queueSize() > BACKLOG * 3600L || !ws.send(AstProtocol.task(sessionId, backlog.first))) {
+                lost("音频上传中断，请检查网络")
+                return
+            }
+            backlog.removeFirst()
+        }
+    }
+
+    /** Stop accepting audio but continue receiving final captions and speech. */
+    fun finish() = worker.execute {
+        if (finishing || worker.isShutdown) return@execute
+        finishing = true
+        deadline?.cancel(false)
+        if (liveSince == null || socket?.send(AstProtocol.finish(sessionId)) != true) {
+            complete()
+        } else {
+            deadline = worker.schedule({ complete() }, 5, TimeUnit.SECONDS)
+        }
+    }
+
+    /** Forced teardown, including a pending handshake, retry timer or playback. */
+    fun close() = worker.execute { complete(notify = false) }
+
+    private fun connect() {
+        logId = null
+        sessionId = UUID.randomUUID().toString()
+        try {
+            socket = (sockets ?: http).newWebSocket(AstProtocol.handshake(config), events)
+            handshakeTimeout()
+        } catch (_: IllegalArgumentException) {
+            complete("API 凭据或资源 ID 包含无效字符")
+        }
+    }
+
+    private fun handshakeTimeout() {
+        deadline?.cancel(false)
+        deadline = worker.schedule({ lost("连接超时，请检查网络后重试") }, 10, TimeUnit.SECONDS)
+    }
+
+    // Callbacks for an old socket can race a new handshake or a manual stop.
+    private fun dispatch(ws: WebSocket, handle: () -> Unit) = worker.execute {
+        if (ws === socket) handle()
+    }
+
+    private val events = object : WebSocketListener() {
+        override fun onOpen(webSocket: WebSocket, response: Response) = dispatch(webSocket) {
+            logId = response.header("X-Tt-Logid")
+            handshakeTimeout()
+            if (!webSocket.send(AstProtocol.start(sessionId, config))) lost("翻译会话启动失败")
+        }
+
+        override fun onMessage(webSocket: WebSocket, bytes: ByteString) = dispatch(webSocket) {
+            try {
+                receive(TranslateResponse.parseFrom(bytes.toByteArray()))
+            } catch (_: InvalidProtocolBufferException) {
+                complete("翻译服务返回了无效的消息")
+            }
+        }
+
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) = dispatch(webSocket) {
+            lost("服务器已断开连接（$code）")
+        }
+
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = dispatch(webSocket) {
+            if (response != null) logId = response.header("X-Tt-Logid")
+            val status = response?.code ?: 0
+            when {
+                status in 400..499 -> complete("连接被拒绝（HTTP $status），请检查 API 凭据和资源 ID")
+                t is SSLException -> complete("无法建立安全连接，请检查网络和系统时间")
+                t is UnknownHostException -> lost("无法解析服务地址，请检查网络")
+                t is SocketTimeoutException -> lost("连接超时，请检查网络后重试")
+                else -> lost(if (status >= 500) "服务暂时不可用（HTTP $status）" else "连接中断，请检查网络")
+            }
+        }
+    }
+
+    private fun receive(frame: TranslateResponse) {
+        val type = frame.event
+        when {
+            type == Type.SessionFailed || type == Type.ConnectionFailed -> {
+                val status = frame.responseMeta.statusCode
+                val reason = AstProtocol.failure(status)
+                if (AstProtocol.retryable(status)) lost(reason) else complete(reason)
+            }
+            liveSince == null -> {
+                if (type != Type.SessionStarted) {
+                    complete("翻译服务返回了意外的启动事件（${frame.eventValue}）")
+                    return
+                }
+                deadline?.cancel(false)
+                sessionId = frame.responseMeta.sessionID.ifEmpty { sessionId }
+                if (probe) {
+                    complete()
+                    return
+                }
+                liveSince = System.nanoTime()
+                hadSession = true
+                listener.onStarted()
+                flushAudio()
+            }
+            else -> when (type) {
+                Type.SourceSubtitleResponse, Type.SourceSubtitleEnd,
+                Type.TranslationSubtitleResponse, Type.TranslationSubtitleEnd -> listener.onCaption(
+                    type == Type.SourceSubtitleResponse || type == Type.SourceSubtitleEnd,
+                    type == Type.SourceSubtitleEnd || type == Type.TranslationSubtitleEnd,
+                    frame.text, frame.startTime, frame.endTime
+                )
+                Type.TTSSentenceStart -> player?.beginSentence()
+                Type.TTSResponse -> player?.push(frame.data.toByteArray())
+                Type.TTSSentenceEnd, Type.TTSEnded -> player?.endSentence()
+                Type.SessionFinished, Type.SessionCanceled -> drain()
+                else -> Unit // usage, subtitle-start and future events
+            }
+        }
+    }
+
+    private fun lost(reason: String) {
+        if (finishing) return drain()
+        if (probe) return complete(reason)
+        val since = liveSince
+        if (since != null) {
+            // A quick succession of handshakes followed by disconnects still consumes the budget.
+            if (System.nanoTime() - since >= TimeUnit.SECONDS.toNanos(20)) attempt = 0
+            player?.endSentence()
+        }
+        if (++attempt > MAX_RETRIES) return complete("重连 $MAX_RETRIES 次失败，$reason")
+        liveSince = null
+        socket?.cancel()
+        socket = null
+        deadline?.cancel(false)
+        val delay = AstProtocol.retryDelayMs(attempt)
+        listener.onReconnecting(attempt, delay)
+        deadline = worker.schedule({ connect() }, delay, TimeUnit.MILLISECONDS)
+    }
+
+    private fun drain() {
+        if (draining) return
+        draining = true
+        if (player == null) return complete()
+        if (!finishing) deadline = worker.schedule({ complete() }, 15, TimeUnit.SECONDS)
+        finishing = true
+        socket?.close(1000, null)
+        socket = null
+        player.drain { worker.execute { complete() } }
+    }
+
+    private fun complete(error: String? = null, notify: Boolean = true) {
+        if (worker.isShutdown) return
+        deadline?.cancel(false)
+        if (notify && error == null) socket?.close(1000, null) else socket?.cancel()
+        socket = null
+        backlog.clear()
+        player?.close()
+        worker.shutdown()
+        if (!notify) return
+        val id = logId?.takeIf { it.matches(Regex("[a-zA-Z0-9_-]{1,96}")) }
+        if (error != null) listener.onError(if (id == null) error else "$error · 日志 ID $id")
+        else listener.onFinished()
+    }
+}
