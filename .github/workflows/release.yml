@@ -76,7 +76,7 @@ jobs:
         run: |
           app=target/release/bundle/macos/Booth.app
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$VERSION"
-          lipo -verify_arch arm64 "$app/Contents/MacOS/booth-app"
+          lipo "$app/Contents/MacOS/booth-app" -verify_arch arm64
           codesign --verify --strict --deep "$app"
           mkdir "$RUNNER_TEMP/dmg"
           ditto "$app" "$RUNNER_TEMP/dmg/Booth.app"
