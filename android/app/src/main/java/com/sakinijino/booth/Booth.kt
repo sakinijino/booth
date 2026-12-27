@@ -8,6 +8,8 @@ import android.provider.Settings
 import kotlin.concurrent.thread
 
 class BoothApplication : Application() {
+    internal val updates by lazy { AppUpdates(this) }
+
     override fun onCreate() {
         super.onCreate()
         Booth.init(this)

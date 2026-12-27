@@ -19,7 +19,7 @@ internal class BoothScreen(private val host: MainActivity) : LinearLayout(host) 
     private val status = host.label("", 12)
     private val dot = View(host)
     private val overlayAction = Action(host, "浮动字幕", R.drawable.ui_panel, 13, onClick = host::toggleOverlay)
-    private val settings = Action(host, "", R.drawable.ui_settings, onClick = host::openSettings)
+    val settings = SettingsMenu(host)
     private val source = Action(host, "英语", R.drawable.ui_down, 18, true) { chooseLanguage(true) }
     private val target = Action(host, "中文", R.drawable.ui_down, 18, true) { chooseLanguage(false) }
     private val swap = Action(host, "", R.drawable.ui_swap) {
@@ -50,11 +50,11 @@ internal class BoothScreen(private val host: MainActivity) : LinearLayout(host) 
         val split = screen.screenWidthDp >= 700 || screen.screenWidthDp >= 550 && screen.screenHeightDp < 500
         val compact = screen.screenHeightDp < 620
         val outer = host.column().apply {
-            val margin = maxOf(if (screen.screenWidthDp < 360) 10 else 16, (screen.screenWidthDp - 1080) / 2)
+            val margin = maxOf(if (screen.screenWidthDp < 360) 10 else 18, (screen.screenWidthDp - 1080) / 2)
             setPadding(host.dip(margin), 0, host.dip(margin), host.dip(if (compact) 8 else 16))
         }
         put(outer, MATCH, MATCH)
-        outer.put(header(), MATCH, if (compact) 56 else 70)
+        outer.put(header(), MATCH, if (compact) 56 else 72)
         val controls = host.column()
         controls.put(controlCard())
         alert.apply {
@@ -91,13 +91,12 @@ internal class BoothScreen(private val host: MainActivity) : LinearLayout(host) 
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }, 0, WRAP, 1f)
-        if (resources.configuration.screenWidthDp < 365) {
+        if (resources.configuration.screenWidthDp < 365 || resources.configuration.fontScale > 1.15f) {
             overlayAction.update("")
             overlayAction.getChildAt(1).visible(false)
-            put(overlayAction, 46, 46)
-        } else put(overlayAction, 102, 44)
-        settings.contentDescription = "设置"
-        put(settings, 44, 44)
+            put(overlayAction, 48, 48)
+        } else put(overlayAction, 102, 48)
+        put(settings, 48, 48)
     }
 
     private fun controlCard() = host.column().apply {
@@ -209,7 +208,6 @@ internal class BoothScreen(private val host: MainActivity) : LinearLayout(host) 
         source.contentDescription = "原文语言，${source.contentDescription}"
         target.contentDescription = "译文语言，${target.contentDescription}"
         listOf(source, target, swap, captions, speech).forEach { it.available(!locked, false) }
-        settings.available(!locked)
         overlayAction.isSelected = Booth.overlayVisible
         if (overlayAction.isSelected) overlayAction.style(Ink.teal, Ink.soft) else overlayAction.style()
         for (option in listOf(speech, captions)) {

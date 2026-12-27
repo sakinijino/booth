@@ -3,6 +3,8 @@ package com.sakinijino.booth
 import android.content.Context
 import android.content.ContextWrapper
 import android.provider.Settings
+import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inspector.WindowInspector
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -34,6 +36,40 @@ class BoothSessionTest {
         androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.recreate()
             scenario.onActivity { assertTrue(it.window.decorView.isAttachedToWindow) }
+        }
+    }
+
+    @Test fun gearOpensSettingsMenuAndUpdatePanelSurvivesRecreation() {
+        fun find(title: String): View {
+            fun search(view: View): View? {
+                if (!view.isShown) return null
+                if (view.contentDescription?.toString()?.substringBefore('，') == title) return view
+                if (view is ViewGroup) {
+                    for (i in 0 until view.childCount) search(view.getChildAt(i))?.let { return it }
+                }
+                return null
+            }
+            return checkNotNull(WindowInspector.getGlobalWindowViews().firstNotNullOfOrNull(::search)) { title }
+        }
+
+        androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            instrumentation.waitForIdleSync()
+            onMain {
+                val gear = find("设置")
+                assertTrue(gear.width >= (48 * app.resources.displayMetrics.density).toInt())
+                assertTrue(gear.performClick())
+            }
+            instrumentation.waitForIdleSync()
+            onMain {
+                assertTrue(find("翻译服务设置").isEnabled)
+                assertTrue(find("检测系统音频").isEnabled)
+                assertTrue(find("版本与更新").performClick())
+            }
+            instrumentation.waitForIdleSync()
+            onMain { assertTrue(find("立即检查").isClickable) }
+            scenario.recreate()
+            instrumentation.waitForIdleSync()
+            onMain { assertTrue(find("完成").performClick()) }
         }
     }
 

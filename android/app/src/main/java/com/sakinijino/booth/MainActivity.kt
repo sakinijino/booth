@@ -31,6 +31,9 @@ class MainActivity : Activity() {
     private var unsubscribe: (() -> Unit)? = null
     private var waitingForOverlay = false
     private var serviceSettings: ServiceSettings? = null
+    private val updates get() = (application as BoothApplication).updates
+    private var updateDialog: UpdateDialog? = null
+    private var unsubscribeUpdates: (() -> Unit)? = null
     internal var demoHistory = false
         private set
 
@@ -40,6 +43,7 @@ class MainActivity : Activity() {
         demoHistory = state?.getBoolean("demo") == true
         screen = BoothScreen(this)
         setContentView(screen)
+        if (state?.getBoolean("updates") == true) openUpdates()
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false)
             window.insetsController?.setSystemBarsAppearance(
@@ -62,15 +66,26 @@ class MainActivity : Activity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("overlay", waitingForOverlay)
         outState.putBoolean("demo", demoHistory)
+        outState.putBoolean("updates", updateDialog != null)
         super.onSaveInstanceState(outState)
     }
 
     override fun onStart() {
         super.onStart()
+        unsubscribeUpdates = updates.listen {
+            screen.settings.showBadge(updates.release != null)
+            updateDialog?.render()
+        }
+        updates.checkIfDue()
+        var wasActive = Booth.active
         unsubscribe = Booth.listen {
             if (Booth.phase == Phase.DEMO) demoHistory = true
             if (Booth.phase == Phase.LIVE || Booth.entries.isEmpty() && !Booth.active) demoHistory = false
             screen.render()
+            if (wasActive != Booth.active) {
+                wasActive = Booth.active
+                updateDialog?.render()
+            }
         }
     }
 
@@ -84,6 +99,8 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
+        unsubscribeUpdates?.invoke()
+        unsubscribeUpdates = null
         unsubscribe?.invoke()
         unsubscribe = null
         super.onStop()
@@ -130,7 +147,14 @@ class MainActivity : Activity() {
         }
     }
 
+    internal fun openUpdates() {
+        if (updateDialog == null) {
+            updateDialog = UpdateDialog(this, updates).also { it.show { updateDialog = null } }
+        }
+    }
+
     override fun onDestroy() {
+        updateDialog?.dismiss()
         serviceSettings?.dismiss()
         super.onDestroy()
     }

@@ -52,17 +52,18 @@ cargo build --locked --release -p booth-cli
 
 ## 发布新版本
 
-从已测试的 `main` 提交推送一个新的稳定版标签即可。例如下一版为 2.0.1 时运行以下命令。
+从已测试的 `main` 提交推送一个新的稳定版标签即可。以下以 2.0.2 为例。
 
 ```bash
 git switch main
 git pull --ff-only
-git tag v2.0.1
-git push origin v2.0.1
+git tag v2.0.2
+git push origin v2.0.2
 ```
 
 [Release 工作流](https://github.com/sakinijino/booth/actions/workflows/release.yml)会从标签读取版本号，分别构建 Apple 芯片 Mac 的 DMG 和 Android APK。两个安装包验证通过后才创建 GitHub Release，附带 `SHA256SUMS.txt`。保留相同的文件名，确保首页下载链接始终可用。Mac 版使用本地签名，未经 Apple 公证。
 
 - 标签格式为 `v主版本.次版本.修订号`，三个数字都不带前导零。次版本和修订号各不超过 999。Android 的 `versionCode` 由主版本 × 1,000,000 + 次版本 × 1,000 + 修订号生成。请始终递增版本号。
+- Android 版从 GitHub 最新正式发布读取唯一的 `Booth-Android.apk`。请保留此文件名、版本号规则和原签名。发布后可用旧版验证齿轮红点、下载校验与系统安装确认。
 - 要只检查构建和签名，在 Actions → Release → Run workflow 选择 `main` 并输入测试标签。手动运行不创建 Git 标签，也不发布 Release。
 - 签名任务使用 GitHub 环境 `android-release`，仅允许 `main` 和 `v*.*.*` 标签。环境 Secrets 中的 `ANDROID_KEYSTORE_BASE64` 保存 PKCS#12 文件的 Base64 编码，`ANDROID_KEYSTORE_PASSWORD` 保存密码。别名为 `booth`。签名任务独立运行并校验首版证书指纹。请另行加密备份原始文件和密码，勿提交到仓库。构建不需要火山密钥。
