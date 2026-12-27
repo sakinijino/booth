@@ -1,6 +1,6 @@
 # 从 Booth 1 迁移
 
-Booth 2 使用 Rust、Tauri 和 Svelte。仓库已移除旧 Python 应用、PySide6、生成的 Python 协议文件和 uv 工具链。构建和运行方式见 [README](README.md)。
+Booth 2 桌面端使用 Rust、Tauri 和 Svelte，另提供原生 Android 客户端。以下迁移步骤适用于 macOS。仓库已移除旧 Python 应用、PySide6、生成的 Python 协议文件和 uv 工具链。构建和运行方式见 [README](README.md)。
 
 ## 用户数据
 
