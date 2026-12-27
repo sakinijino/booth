@@ -12,7 +12,8 @@
     stopping: '正在收尾', demo: '离线演示', error: '连接异常' }
   let status = $state<keyof typeof labels>('idle')
   let config = $state<Settings>({ ...defaults })
-  let ready = $derived(config.has_access_key && config.has_app_key && !!config.resource_id.trim())
+  let ready = $derived(!!config.resource_id.trim() &&
+    (config.auth_mode === 'api_key' ? config.has_api_key : config.has_access_key && config.has_app_key))
   let active = $derived(status !== 'idle' && status !== 'error')
   let demo = $derived(status === 'demo')
   let canTranslate = $derived(desktop && config.supported)

@@ -14,6 +14,6 @@ pub mod playback;
 pub mod session;
 
 pub use client::{ClientError, VolcanoClient};
-pub use config::{Config, ConfigError, Mode};
+pub use config::{AuthMode, Config, ConfigError, Mode};
 pub use pipeline::{NullSink, PcmSink, Pipeline, PipelineOptions, SessionEvent};
 pub use session::ServerEvent;

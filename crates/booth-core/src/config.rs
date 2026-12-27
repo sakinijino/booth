@@ -6,7 +6,7 @@
 //!   preserved across load/save via `extra`.
 //! - Keys the Python version never wrote (`mode`, languages) fall back to
 //!   the same defaults it hardcoded.
-//! - `BOOTH_APP_KEY` / `BOOTH_ACCESS_KEY` / `BOOTH_RESOURCE_ID` env vars
+//! - `BOOTH_API_KEY` / `BOOTH_APP_KEY` / `BOOTH_ACCESS_KEY` / `BOOTH_RESOURCE_ID` env vars
 //!   override file values (never persisted back).
 
 use std::path::{Path, PathBuf};
@@ -57,9 +57,20 @@ impl Mode {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthMode {
+    ApiKey,
+    Legacy,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auth_mode: Option<AuthMode>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub api_key: String,
     pub app_key: String,
     pub access_key: String,
     pub resource_id: String,
@@ -77,6 +88,8 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            auth_mode: None,
+            api_key: String::new(),
             app_key: String::new(),
             access_key: String::new(),
             resource_id: DEFAULT_RESOURCE_ID.to_string(),
@@ -129,14 +142,28 @@ impl Config {
         Ok(config)
     }
 
+    /// Files predating auth_mode keep their legacy credentials. A fresh
+    /// setup or a file with an API key defaults to single-key authentication.
+    pub fn auth_mode(&self) -> AuthMode {
+        self.auth_mode.unwrap_or_else(|| {
+            if !self.api_key.is_empty() || (self.app_key.is_empty() && self.access_key.is_empty()) {
+                AuthMode::ApiKey
+            } else {
+                AuthMode::Legacy
+            }
+        })
+    }
+
     pub fn validate(&self) -> Result<(), ConfigError> {
-        for (name, value) in [
-            ("app_key", &self.app_key),
-            ("access_key", &self.access_key),
+        let credentials: &[(&str, &String)] = match self.auth_mode() {
+            AuthMode::ApiKey => &[("api_key", &self.api_key)],
+            AuthMode::Legacy => &[("app_key", &self.app_key), ("access_key", &self.access_key)],
+        };
+        for &(name, value) in credentials.iter().chain(&[
             ("resource_id", &self.resource_id),
             ("source_language", &self.source_language),
             ("target_language", &self.target_language),
-        ] {
+        ]) {
             if value.trim().is_empty() {
                 return Err(ConfigError::MissingField(name));
             }
@@ -165,6 +192,15 @@ impl Config {
         // Never overwrite a malformed file or copy runtime secrets to disk.
         let stored = Self::read_file(path)?;
         let mut output = self.clone();
+        if overridden("BOOTH_API_KEY")
+            || overridden("BOOTH_APP_KEY")
+            || overridden("BOOTH_ACCESS_KEY")
+        {
+            output.auth_mode = stored.auth_mode;
+        }
+        if overridden("BOOTH_API_KEY") {
+            output.api_key = stored.api_key;
+        }
         if overridden("BOOTH_APP_KEY") {
             output.app_key = stored.app_key;
         }
@@ -194,9 +230,16 @@ impl Config {
     fn apply_overrides_from(&mut self, get: impl Fn(&str) -> Option<String>) {
         if let Some(v) = get("BOOTH_APP_KEY") {
             self.app_key = v;
+            self.auth_mode = Some(AuthMode::Legacy);
         }
         if let Some(v) = get("BOOTH_ACCESS_KEY") {
             self.access_key = v;
+            self.auth_mode = Some(AuthMode::Legacy);
+        }
+        // Prefer an explicit API key even when both sets of env vars exist.
+        if let Some(v) = get("BOOTH_API_KEY") {
+            self.api_key = v;
+            self.auth_mode = Some(AuthMode::ApiKey);
         }
         if let Some(v) = get("BOOTH_RESOURCE_ID") {
             self.resource_id = v;
@@ -300,16 +343,57 @@ mod tests {
     }
 
     #[test]
+    fn api_key_needs_no_legacy_keys_and_rejects_invalid_input() {
+        let mut c: Config = serde_json::from_str(r#"{"api_key":"single"}"#).unwrap();
+        assert_eq!(c.auth_mode(), AuthMode::ApiKey);
+        c.validate().unwrap();
+        c.api_key = "invalid\r\nvalue".into();
+        assert!(matches!(
+            c.validate(),
+            Err(ConfigError::InvalidField("api_key"))
+        ));
+        c.auth_mode = Some(AuthMode::Legacy);
+        assert!(matches!(
+            c.validate(),
+            Err(ConfigError::MissingField("app_key"))
+        ));
+    }
+
+    #[test]
+    fn runtime_auth_does_not_change_saved_selection_or_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write_json(
+            &dir,
+            r#"{"api_key":"disk","app_key":"app","access_key":"access","auth_mode":"legacy"}"#,
+        );
+        let mut c = Config::read_file(&path).unwrap();
+        assert_eq!(c.auth_mode(), AuthMode::Legacy);
+        c.apply_overrides_from(|k| (k == "BOOTH_API_KEY").then(|| "runtime".into()));
+        assert_eq!(c.auth_mode(), AuthMode::ApiKey);
+        assert_eq!(c.api_key, "runtime");
+        c.save_with_env(&path, |k| k == "BOOTH_API_KEY").unwrap();
+        let saved = Config::read_file(&path).unwrap();
+        assert_eq!(saved.auth_mode(), AuthMode::Legacy);
+        assert_eq!(saved.api_key, "disk");
+        c.apply_overrides_from(|k| (k == "BOOTH_APP_KEY").then(|| "override".into()));
+        assert_eq!(c.auth_mode(), AuthMode::Legacy);
+        c.validate().unwrap();
+    }
+
+    #[test]
     fn settings_save_keeps_disk_credentials_private() {
         let dir = tempfile::tempdir().unwrap();
         let path = write_json(&dir, r#"{"access_key":"disk","other":7}"#);
         let mut c = Config::read_file(&path).unwrap();
         c.apply_overrides_from(|_| Some("runtime".into()));
+        assert_eq!(c.auth_mode(), AuthMode::ApiKey);
         c.keep_original = true;
         c.save_with_env(&path, |_| true).unwrap();
         let saved = Config::read_file(&path).unwrap();
         assert_eq!(saved.access_key, "disk");
         assert!(saved.app_key.is_empty());
+        assert!(saved.api_key.is_empty());
+        assert_eq!(saved.auth_mode, None);
         assert_eq!(saved.resource_id, DEFAULT_RESOURCE_ID);
         assert_eq!(saved.extra["other"], 7);
         assert!(saved.keep_original);

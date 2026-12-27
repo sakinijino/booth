@@ -1,9 +1,10 @@
 //! Return only presence flags for credentials. Blank inputs keep the stored key.
-use booth_core::{Config, Mode, VolcanoClient};
+use booth_core::{AuthMode, Config, Mode, VolcanoClient};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
 pub struct Preferences {
+    auth_mode: Option<AuthMode>,
     resource_id: String,
     source_language: String,
     target_language: String,
@@ -17,6 +18,8 @@ pub struct Preferences {
 pub struct Settings {
     #[serde(flatten)]
     prefs: Preferences,
+    has_api_key: bool,
+    env_api_key: bool,
     has_app_key: bool,
     has_access_key: bool,
     env_app_key: bool,
@@ -33,6 +36,7 @@ impl From<Config> for Settings {
     fn from(c: Config) -> Self {
         Self {
             prefs: Preferences {
+                auth_mode: Some(c.auth_mode()),
                 resource_id: c.resource_id,
                 source_language: c.source_language,
                 target_language: c.target_language,
@@ -41,6 +45,8 @@ impl From<Config> for Settings {
                 auto_scroll: c.auto_scroll,
                 keep_original: c.keep_original,
             },
+            has_api_key: !c.api_key.trim().is_empty(),
+            env_api_key: from_env("BOOTH_API_KEY"),
             has_app_key: !c.app_key.trim().is_empty(),
             has_access_key: !c.access_key.trim().is_empty(),
             env_app_key: from_env("BOOTH_APP_KEY"),
@@ -56,6 +62,8 @@ pub struct Update {
     #[serde(flatten)]
     prefs: Preferences,
     #[serde(default)]
+    api_key: String,
+    #[serde(default)]
     app_key: String,
     #[serde(default)]
     access_key: String,
@@ -68,12 +76,37 @@ fn load() -> Result<Config, String> {
 
 impl Update {
     fn resolve(self) -> Result<Config, String> {
-        let mut c = load()?;
-        if !from_env("BOOTH_APP_KEY") && !self.app_key.trim().is_empty() {
-            c.app_key = self.app_key.trim().into();
+        self.apply(load()?, from_env)
+    }
+
+    fn apply(self, mut c: Config, from_env: impl Fn(&str) -> bool) -> Result<Config, String> {
+        if !from_env("BOOTH_API_KEY") && !from_env("BOOTH_APP_KEY") && !from_env("BOOTH_ACCESS_KEY")
+        {
+            // Older settings payloads have no auth_mode, including first setup.
+            c.auth_mode = self.prefs.auth_mode.or_else(|| {
+                if !self.api_key.trim().is_empty() {
+                    Some(AuthMode::ApiKey)
+                } else if !self.app_key.trim().is_empty() || !self.access_key.trim().is_empty() {
+                    Some(AuthMode::Legacy)
+                } else {
+                    c.auth_mode
+                }
+            });
         }
-        if !from_env("BOOTH_ACCESS_KEY") && !self.access_key.trim().is_empty() {
-            c.access_key = self.access_key.trim().into();
+        match c.auth_mode() {
+            AuthMode::ApiKey => {
+                if !from_env("BOOTH_API_KEY") && !self.api_key.trim().is_empty() {
+                    c.api_key = self.api_key.trim().into();
+                }
+            }
+            AuthMode::Legacy => {
+                if !from_env("BOOTH_APP_KEY") && !self.app_key.trim().is_empty() {
+                    c.app_key = self.app_key.trim().into();
+                }
+                if !from_env("BOOTH_ACCESS_KEY") && !self.access_key.trim().is_empty() {
+                    c.access_key = self.access_key.trim().into();
+                }
+            }
         }
         if !from_env("BOOTH_RESOURCE_ID") {
             c.resource_id = self.prefs.resource_id.trim().into();
@@ -118,6 +151,7 @@ mod tests {
     #[test]
     fn settings_do_not_expose_credentials_or_unknown_fields() {
         let mut c = Config {
+            api_key: "private-single".into(),
             app_key: "private-app".into(),
             access_key: "private-access".into(),
             ..Config::default()
@@ -126,6 +160,40 @@ mod tests {
         let json = serde_json::to_string(&Settings::from(c)).unwrap();
         assert!(!json.contains("private-"));
         let update: Update = serde_json::from_str(&json).unwrap();
+        assert!(update.api_key.is_empty());
         assert!(update.access_key.is_empty());
+    }
+
+    #[test]
+    fn old_settings_can_still_configure_a_legacy_pair() {
+        let mut json = serde_json::to_value(Settings::from(Config::default())).unwrap();
+        json.as_object_mut().unwrap().remove("auth_mode");
+        json["app_key"] = "app".into();
+        json["access_key"] = "access".into();
+        let update: Update = serde_json::from_value(json).unwrap();
+        let c = update.apply(Config::default(), |_| false).unwrap();
+        assert_eq!(c.auth_mode(), AuthMode::Legacy);
+    }
+
+    #[test]
+    fn switching_auth_keeps_inactive_and_blank_credentials() {
+        let c = Config {
+            app_key: "app".into(),
+            access_key: "access".into(),
+            ..Config::default()
+        };
+        let json = serde_json::to_string(&Settings::from(c.clone())).unwrap();
+        let mut update: Update = serde_json::from_str(&json).unwrap();
+        update.prefs.auth_mode = Some(AuthMode::ApiKey);
+        update.api_key = " single ".into();
+        update.access_key = "ignored".into();
+        let c = update.apply(c, |_| false).unwrap();
+        assert_eq!(c.api_key, "single");
+        assert_eq!(c.auth_mode(), AuthMode::ApiKey);
+        let update: Update = serde_json::from_str(&json).unwrap();
+        let c = update.apply(c, |_| false).unwrap();
+        assert_eq!(c.auth_mode(), AuthMode::Legacy);
+        assert_eq!(c.access_key, "access");
+        assert_eq!(c.api_key, "single");
     }
 }
