@@ -268,8 +268,8 @@
 
 <main>
   <header class="row">
-    <img src="/favicon.svg" alt="" width="40" height="40" />
-    <h1>Booth</h1>
+    <img src="/favicon.svg" alt="" width="32" height="32" />
+    <h1 class="app-name">Booth</h1>
     <span class="status" class:on={status === 'live' || demo} class:alert={status === 'error' || status === 'reconnecting'} role="status">
       <i></i>{statusText}
     </span>

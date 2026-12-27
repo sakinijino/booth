@@ -45,8 +45,15 @@ button.primary:hover:not(:disabled) { background: #00604f; color: white }
 button.outline { background: var(--surface); color: var(--teal); border: 1px solid var(--line); box-shadow: var(--shadow) }
 main { max-width: 1200px; height: 100vh; margin: auto; padding: 0 24px; display: flex; flex-direction: column; gap: 16px }
 main > header { flex-shrink: 0; padding-top: 17px }
-header img { margin-left: -3px }
-h1 { letter-spacing: -.95px; font-size: 24px; font-weight: 680 }
+header img { margin-right: 3px }
+.app-name {
+  font-family: ui-serif, "New York", Georgia, "Times New Roman", serif;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
 .status { margin-left: 9px; font-size: 12px; color: var(--secondary); font-weight: 500 }
 .status i { width: 7px; height: 7px; background: var(--muted); border-radius: 100% }
 .status.on { color: var(--teal) }

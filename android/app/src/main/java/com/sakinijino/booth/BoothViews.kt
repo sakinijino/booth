@@ -57,6 +57,13 @@ internal fun MainActivity.label(value: String, size: Int, color: Int = ink.text,
         setLineSpacing(0f, 1.12f)
     }
 
+internal fun MainActivity.appName(size: Int = 30) = label(getString(R.string.app_name), size).apply {
+    typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+    letterSpacing = -1f / 30f
+    maxLines = 1
+    ellipsize = TextUtils.TruncateAt.END
+}
+
 internal fun View.visible(show: Boolean) { visibility = if (show) View.VISIBLE else View.GONE }
 
 internal fun MainActivity.headerButton(icon: Int, label: String, onClick: () -> Unit) = ImageButton(this).apply {

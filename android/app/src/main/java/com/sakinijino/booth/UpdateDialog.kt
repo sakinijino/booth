@@ -37,7 +37,11 @@ internal class UpdateDialog(private val host: MainActivity, private val updates:
         val body = host.column().apply {
             background = host.rounded(ink.surface, 24)
             paddingDp(24, 20)
-            put(host.label("Booth  ${updates.current}", 23, bold = true))
+            put(host.row().apply {
+                gravity = android.view.Gravity.START
+                put(host.appName(24), WRAP)
+                put(host.label(updates.current, 16, ink.secondary).apply { paddingDp(10, 0) }, WRAP)
+            })
             status.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             put(status, top = 14)
             put(detail, top = 6)

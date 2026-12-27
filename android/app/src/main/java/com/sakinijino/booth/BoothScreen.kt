@@ -80,16 +80,15 @@ internal class BoothScreen(private val host: MainActivity) : LinearLayout(host) 
     }
 
     private fun header() = host.row().apply {
-        put(ImageView(host).apply { setImageResource(R.drawable.ui_logo) }, 34, 34)
-        put(host.label("Booth", 25, bold = true).apply {
-            letterSpacing = -.045f
-            paddingDp(9, 0)
-        }, WRAP)
-        put(dot, 7, 7)
-        put(status.apply {
-            paddingDp(6, 0)
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
+        put(ImageView(host).apply { setImageResource(R.drawable.ui_logo) }, 35, 35)
+        put(host.row().apply {
+            put(host.appName().apply { paddingDp(10, 0) }, WRAP)
+            put(dot, 7, 7)
+            put(status.apply {
+                paddingDp(6, 0)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }, 0, WRAP, 1f)
         }, 0, WRAP, 1f)
         put(overlayAction, 48, 48)
         put(settings, 48, 48)
