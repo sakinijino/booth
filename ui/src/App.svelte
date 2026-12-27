@@ -2,7 +2,7 @@
   import { onMount, tick } from 'svelte'
   import { invoke } from '@tauri-apps/api/core'
   import { emitTo, listen } from '@tauri-apps/api/event'
-  import { defaults, desktop, download, languages, type Settings, type PanelState } from './bridge'
+  import { defaults, desktop, download, languages, validPair, type Settings, type PanelState } from './bridge'
   import { Transcript, clock, parseReplay, serialize, type Entry, type Format, type SessionEvent } from './transcript'
   import replay from '../../testdata/replay/harvard_en_zh_s2s.jsonl?raw'
   import Icon from './Icon.svelte'
@@ -284,6 +284,7 @@
     <div class="pair row">
       {#each ['source_language', 'target_language'] as side, i}
         {@const key = side as 'source_language' | 'target_language'}
+        {@const other = config[i ? 'source_language' : 'target_language']}
         {#if i === 1}
           <button class="icon swap" disabled={active || !canTranslate} aria-label="交换语言" title="交换语言" onclick={swap}><Icon name="swap" size={17}/></button>
         {/if}
@@ -291,9 +292,9 @@
           <select aria-label={i ? '译文语言' : '原文语言'} disabled={active || !canTranslate}
             value={demo || !canTranslate ? (i ? 'zh' : 'en') : config[key]}
             onchange={e => config[key] = e.currentTarget.value}>
-            {#if !languages[config[key]]}<option value={config[key]}>{config[key]}</option>{/if}
+            {#if !languages[config[key]]}<option value={config[key]} disabled={!validPair(config[key], other)}>{config[key]}</option>{/if}
             {#each Object.entries(languages) as [code, language]}
-              <option value={code} disabled={code === config[i ? 'source_language' : 'target_language']}>{language}</option>
+              <option value={code} disabled={!validPair(code, other)}>{language}</option>
             {/each}
           </select>
           <Icon name="down" size={14}/>

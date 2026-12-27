@@ -1,4 +1,4 @@
-//! Tap 输出（f32 @ 设备采样率）→ 流水线输入（s16le mono @ 16 kHz、100 ms 分块）。
+//! Tap 输出（f32 @ 设备采样率）→ 流水线输入（s16le mono @ 16 kHz、定长分块）。
 //!
 //! 线性插值对语音足够（与 playback.rs 的上采样同思路，这里是下采样），
 //! 纯函数无平台依赖，Linux 上照常测试。
@@ -24,6 +24,10 @@ impl Converter {
             chunk_bytes,
             pending: Vec::with_capacity(chunk_bytes),
         }
+    }
+
+    pub fn finish(self) -> Option<Vec<u8>> {
+        (!self.pending.is_empty()).then_some(self.pending)
     }
 
     /// 喂入一批源样本，返回零个或多个填满的分块。
@@ -62,6 +66,15 @@ impl Converter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn streaming_preserves_the_final_partial_packet() {
+        let mut converter = Converter::new(48_000, 16_000, crate::DEFAULT_CHUNK_MS);
+        let chunks = converter.push(&vec![0.5; 48_000]);
+        assert_eq!(chunks.len(), 12);
+        assert!(chunks.iter().all(|c| c.len() == 2560));
+        assert_eq!(converter.finish().unwrap().len(), 1280);
+    }
 
     #[test]
     fn downsample_3to1_produces_expected_chunks() {

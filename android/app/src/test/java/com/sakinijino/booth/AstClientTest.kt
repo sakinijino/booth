@@ -65,19 +65,49 @@ class AstClientTest : AstListener, WebSocket.Factory {
 
     @After fun tearDown() = client.close()
 
+    @Test fun firstHandshakePreservesOpeningAudioAndUsesServerId() {
+        client.start()
+        val pcm = ByteArray(PlaybackFrames.BYTES)
+        repeat(63) {
+            pcm[0] = it.toByte()
+            client.sendAudio(pcm)
+        }
+        val socket = sockets.next()
+        assertEquals(Type.StartSession, socket.sent.next().event)
+        socket.reply(Type.SessionStarted, id = "accepted")
+        assertEquals("live", events.next())
+        for (n in 1..62) {
+            val task = socket.sent.next()
+            assertEquals(Type.TaskRequest, task.event)
+            assertEquals("accepted", task.requestMeta.sessionID)
+            assertEquals(n.toByte(), task.sourceAudio.binaryData.byteAt(0))
+        }
+    }
+
+    @Test fun stopDuringFirstHandshakeDiscardsBufferedAudio() {
+        client.start()
+        val socket = sockets.next()
+        assertEquals(Type.StartSession, socket.sent.next().event)
+        client.sendAudio(ByteArray(PlaybackFrames.BYTES))
+        client.finish()
+        socket.reply(Type.SessionStarted)
+        assertEquals("finished", events.next())
+        assertTrue(socket.sent.isEmpty())
+    }
+
     @Test fun reconnectKeepsOnlyFiveSecondsAndIgnoresOldSocket() {
         client.start()
         val first = sockets.next()
         val startId = first.sent.next().requestMeta.sessionID
         first.reply(Type.SessionStarted)
         assertEquals("live", events.next())
-        val pcm = ByteArray(AstProtocol.CHUNK_BYTES)
+        val pcm = ByteArray(PlaybackFrames.BYTES)
         client.sendAudio(pcm)
         assertEquals(startId, first.sent.next().requestMeta.sessionID)
 
         first.reply(Type.SessionFailed, code = 11303)
         assertEquals("retry 1 500", events.next())
-        repeat(51) {
+        repeat(63) {
             pcm[0] = it.toByte()
             client.sendAudio(pcm)
         }
@@ -86,7 +116,7 @@ class AstClientTest : AstListener, WebSocket.Factory {
         first.reply(Type.SessionFinished)
         next.reply(Type.SessionStarted, id = "server")
         assertEquals("live", events.next())
-        for (n in 1..50) {
+        for (n in 1..62) {
             val task = next.sent.next()
             assertEquals("server", task.requestMeta.sessionID)
             assertEquals(n.toByte(), task.sourceAudio.binaryData.byteAt(0))
@@ -114,6 +144,7 @@ class AstClientTest : AstListener, WebSocket.Factory {
         val probe = AstClient(config.copy(mode = "s2s"), this, this, probe = true)
         try {
             probe.start()
+            probe.sendAudio(ByteArray(PlaybackFrames.BYTES))
             val socket = sockets.next()
             assertEquals(Type.StartSession, socket.sent.next().event)
             socket.reply(Type.SessionStarted)

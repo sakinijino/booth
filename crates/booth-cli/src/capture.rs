@@ -1,7 +1,4 @@
-//! `booth capture`：系统音频采集调试命令。
-//!
-//! 从 Core Audio tap 采 N 秒，落 16 kHz mono WAV 并报告 RMS——
-//! 阶段 3 的验收工具，也是排查 TCC 权限问题的最快手段。
+//! Capture a short diagnostic WAV and report signal level.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -69,7 +66,7 @@ pub async fn run(seconds: u64, out: PathBuf, unmuted: bool) -> Result<()> {
         out.display()
     );
     if rms < 1e-4 {
-        println!("⚠ 采到的是静音——检查系统音频录制权限（tmux 下运行会被静默拒绝，见 REWRITE.md）");
+        println!("未检测到声音。请检查系统音频录制权限，并在普通终端窗口重试。");
     }
     Ok(())
 }

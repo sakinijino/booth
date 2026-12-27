@@ -5,7 +5,7 @@
 //! 把 f32 推入无锁环 → 本线程 20ms 一拍取出，经 Converter 重采样、
 //! 分块后通过有界通道交付。
 //!
-//! 坑（真机验证过，详见 docs/DEVELOPMENT.md）：
+//! 系统采集限制
 //! - 聚合设备必须有子设备提供时钟，否则 AudioDeviceStart 报 'nope'
 //!   （kAudioHardwareIllegalOperationError，不是权限错）
 //! - TCC 权限归因到负责进程；无权限时不报错、喂静音
@@ -29,27 +29,14 @@ pub(crate) fn is_supported() -> bool {
     (v.major, v.minor) >= (14, 2)
 }
 
-enum Cmd {
-    SetMute(MuteBehavior),
-    Stop,
-}
-
 pub(crate) struct Inner {
-    cmd_tx: std_mpsc::Sender<Cmd>,
+    stop_tx: std_mpsc::Sender<()>,
     thread: Option<JoinHandle<()>>,
-}
-
-impl Inner {
-    pub(crate) fn set_mute(&self, mute: MuteBehavior) -> Result<(), CaptureError> {
-        self.cmd_tx
-            .send(Cmd::SetMute(mute))
-            .map_err(|_| CaptureError::Device("capture thread exited".into()))
-    }
 }
 
 impl Drop for Inner {
     fn drop(&mut self) {
-        let _ = self.cmd_tx.send(Cmd::Stop);
+        let _ = self.stop_tx.send(());
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
@@ -114,7 +101,7 @@ fn dev_err(context: &str, e: os::Error) -> CaptureError {
 /// 在捕获线程上建立整条链路；返回值全部必须留在该线程直到停止。
 struct Session {
     started: ca::hardware::StartedDevice<ca::AggregateDevice>,
-    tap: ca::TapGuard,
+    _tap: ca::TapGuard,
     /// IOProc 的 client data，必须活过设备停止。
     _io_state: Box<IoState>,
     consumer: rtrb::Consumer<f32>,
@@ -187,17 +174,11 @@ fn open_session(config: &CaptureConfig) -> Result<Session, CaptureError> {
 
     Ok(Session {
         started,
-        tap,
+        _tap: tap,
         _io_state: io_state,
         consumer,
         src_rate,
     })
-}
-
-fn apply_mute(tap: &mut ca::TapGuard, mute: MuteBehavior) -> Result<(), CaptureError> {
-    let mut desc = tap.desc().map_err(|e| dev_err("tap desc", e))?;
-    desc.set_mute_behavior(tap_mute(mute));
-    tap.set_desc(desc).map_err(|e| dev_err("set tap desc", e))
 }
 
 pub(crate) fn start(
@@ -205,7 +186,7 @@ pub(crate) fn start(
 ) -> Result<(Inner, mpsc::Receiver<Vec<u8>>), CaptureError> {
     let config = config.clone();
     let (init_tx, init_rx) = std_mpsc::channel();
-    let (cmd_tx, cmd_rx) = std_mpsc::channel::<Cmd>();
+    let (stop_tx, stop_rx) = std_mpsc::channel::<()>();
     // 阻塞发送会使 Drop 在断网或停止期间卡死，最多积压一秒。
     let (data_tx, data_rx) = mpsc::channel::<Vec<u8>>(1000 / config.chunk_ms as usize);
 
@@ -226,17 +207,9 @@ pub(crate) fn start(
                 Converter::new(session.src_rate, config.target_sample_rate, config.chunk_ms);
             let mut scratch = Vec::with_capacity(session.src_rate as usize / 10);
 
-            'run: loop {
-                match cmd_rx.recv_timeout(Duration::from_millis(20)) {
-                    Ok(Cmd::Stop) | Err(std_mpsc::RecvTimeoutError::Disconnected) => break,
-                    Ok(Cmd::SetMute(m)) => {
-                        if let Err(e) = apply_mute(&mut session.tap, m) {
-                            tracing::warn!("set_mute failed: {e}");
-                        }
-                        continue;
-                    }
-                    Err(std_mpsc::RecvTimeoutError::Timeout) => {}
-                }
+            'run: while let Err(std_mpsc::RecvTimeoutError::Timeout) =
+                stop_rx.recv_timeout(Duration::from_millis(20))
+            {
                 scratch.clear();
                 while let Ok(s) = session.consumer.pop() {
                     scratch.push(s);
@@ -253,6 +226,11 @@ pub(crate) fn start(
                 }
             }
 
+            // Preserve the last short packet without waiting for a full 80 ms.
+            if let Some(tail) = converter.finish() {
+                let _ = data_tx.try_send(tail);
+            }
+
             // 顺序要求：先停设备（之后 IOProc 不再回调），再放 io_state 和设备/tap。
             match session.started.stop() {
                 Ok(agg) => drop(agg),
@@ -267,7 +245,7 @@ pub(crate) fn start(
 
     Ok((
         Inner {
-            cmd_tx,
+            stop_tx,
             thread: Some(thread),
         },
         data_rx,

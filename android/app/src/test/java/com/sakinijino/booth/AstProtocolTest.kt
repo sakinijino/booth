@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.io.File
 
@@ -27,6 +28,37 @@ class AstProtocolTest {
             "0a133211676f6c64656e2d73657373696f6e2d696410661a1c0a0c626f6f74685f636c69656e74120c626f6f74685f636c69656e74",
             AstProtocol.finish(id).hex()
         )
+    }
+
+    @Test fun termsAreSeparatedAndOnlySentOnEnglishToChineseStart() {
+        fun request(c: BoothConfig) = TranslateRequest.parseFrom(AstProtocol.start(id, c).toByteArray()).request
+        val withTerms = config.copy(enZhTerms = "  Booth  \r\n \n a = 甲 = 乙 \n AST ")
+        val corpus = request(withTerms).corpus
+        assertEquals(listOf("Booth", "AST"), corpus.hotWordsListList)
+        assertEquals(mapOf("a" to "甲 = 乙"), corpus.glossaryListMap)
+        assertFalse(request(config.copy(enZhTerms = "  \n")).hasCorpus())
+        assertFalse(request(withTerms.copy(source = "zh", target = "en")).hasCorpus())
+        assertFalse(request(withTerms.copy(source = "ja")).hasCorpus())
+        assertFalse(request(withTerms.copy(target = "ja")).hasCorpus())
+        assertFalse(withTerms.toString().contains("甲"))
+    }
+
+    @Test fun termsRejectMissingSidesDuplicatesAndOverflowsWithoutEchoingContent() {
+        val limit = (1..1000).joinToString("\n\n") { "private$it" }
+        assertEquals(1000, AstProtocol.parseEnZhTerms(limit)?.hotWordsListCount)
+        for (invalid in listOf(" = private", "private =  ", "private\n private = 译", "private=a\nprivate=b", "$limit\nextra")) {
+            val error = assertThrows(IllegalArgumentException::class.java) { AstProtocol.parseEnZhTerms(invalid) }
+            assertFalse(error.message.orEmpty().contains("private"))
+        }
+    }
+
+    @Test fun languageChoicesWorkInBothDirections() {
+        assertTrue(supportedPair("en", "ja"))
+        assertTrue(supportedPair("ja", "en"))
+        assertTrue(supportedPair("ja", "zh"))
+        assertTrue(supportedPair("zh", "ja"))
+        assertFalse(supportedPair("ja", "fr"))
+        assertFalse(supportedPair("zh", "zh"))
     }
 
     @Test fun credentialsOnlyTravelInUpgradeHeaders() {

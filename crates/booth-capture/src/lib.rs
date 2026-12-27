@@ -13,13 +13,15 @@ mod macos;
 
 use tokio::sync::mpsc;
 
+/// Duration of one AST uplink packet. At 16 kHz this is 1,280 mono samples.
+pub const DEFAULT_CHUNK_MS: u32 = 80;
+
 /// What happens to the original system audio while the tap is active.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum MuteBehavior {
     /// Original audio keeps playing (used for ducking/mix-back setups).
     Unmuted,
-    /// System output is muted while tapped — the replacement for the old
-    /// "route system output to BlackHole" trick.
+    /// Mute the original while the system tap is active.
     #[default]
     MutedWhenTapped,
 }
@@ -29,7 +31,7 @@ pub struct CaptureConfig {
     pub mute: MuteBehavior,
     /// Output sample rate of the delivered PCM (pipeline wants 16 kHz).
     pub target_sample_rate: u32,
-    /// Chunk duration per delivered buffer (pipeline wants 100 ms).
+    /// Chunk duration per delivered buffer.
     pub chunk_ms: u32,
     /// Exclude this process from the tap. Required for live translation:
     /// otherwise our own TTS playback is captured again (feedback loop).
@@ -41,7 +43,7 @@ impl Default for CaptureConfig {
         Self {
             mute: MuteBehavior::default(),
             target_sample_rate: 16_000,
-            chunk_ms: 100,
+            chunk_ms: DEFAULT_CHUNK_MS,
             exclude_own_process: true,
         }
     }
@@ -51,8 +53,6 @@ impl Default for CaptureConfig {
 pub enum CaptureError {
     #[error("system audio capture is not supported on this platform/OS version")]
     Unsupported,
-    #[error("system audio recording permission denied")]
-    PermissionDenied,
     #[error("audio device error: {0}")]
     Device(String),
 }
@@ -61,24 +61,9 @@ pub enum CaptureError {
 /// device, and the IOProc.
 pub struct CaptureHandle {
     #[cfg(target_os = "macos")]
-    inner: macos::Inner,
+    _inner: macos::Inner,
     #[cfg(not(target_os = "macos"))]
     _private: (),
-}
-
-impl CaptureHandle {
-    /// Switch mute behavior while running.
-    pub fn set_mute(&self, mute: MuteBehavior) -> Result<(), CaptureError> {
-        #[cfg(target_os = "macos")]
-        {
-            self.inner.set_mute(mute)
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = mute;
-            Err(CaptureError::Unsupported)
-        }
-    }
 }
 
 /// Whether this platform can capture system audio (macOS >= 14.2).
@@ -96,9 +81,8 @@ pub fn is_supported() -> bool {
 /// Start capturing. Delivers `chunk_ms`-sized buffers of mono s16le PCM at
 /// `target_sample_rate` (downmix + resample happen inside).
 ///
-/// Note: if the system-audio-recording permission is missing, macOS does not
-/// fail — it silently delivers silence. Callers that can should check for an
-/// sustained all-zero stream and warn (TCC attribution caveats in REWRITE.md).
+/// macOS may deliver silence if permission is missing. Warn on sustained
+/// silence without assuming that the user denied access.
 pub fn start(
     config: CaptureConfig,
 ) -> Result<(CaptureHandle, mpsc::Receiver<Vec<u8>>), CaptureError> {
@@ -115,7 +99,7 @@ pub fn start(
             ));
         }
         let (inner, rx) = macos::start(&config)?;
-        Ok((CaptureHandle { inner }, rx))
+        Ok((CaptureHandle { _inner: inner }, rx))
     }
     #[cfg(not(target_os = "macos"))]
     {

@@ -8,6 +8,8 @@ pub struct Preferences {
     resource_id: String,
     source_language: String,
     target_language: String,
+    // An older UI can omit the field. An explicit empty string clears the list.
+    en_zh_terms: Option<String>,
     mode: Mode,
     show_source_text: bool,
     auto_scroll: bool,
@@ -40,6 +42,7 @@ impl From<Config> for Settings {
                 resource_id: c.resource_id,
                 source_language: c.source_language,
                 target_language: c.target_language,
+                en_zh_terms: Some(c.en_zh_terms),
                 mode: c.mode,
                 show_source_text: c.show_source_text,
                 auto_scroll: c.auto_scroll,
@@ -113,6 +116,9 @@ impl Update {
         }
         c.source_language = self.prefs.source_language;
         c.target_language = self.prefs.target_language;
+        if let Some(terms) = self.prefs.en_zh_terms {
+            c.en_zh_terms = terms;
+        }
         c.mode = self.prefs.mode;
         c.show_source_text = self.prefs.show_source_text;
         c.auto_scroll = self.prefs.auto_scroll;
@@ -162,6 +168,28 @@ mod tests {
         let update: Update = serde_json::from_str(&json).unwrap();
         assert!(update.api_key.is_empty());
         assert!(update.access_key.is_empty());
+    }
+
+    #[test]
+    fn terms_survive_settings_edits_until_explicitly_cleared() {
+        let c = Config {
+            api_key: "test".into(),
+            en_zh_terms: "Booth\n live feed = 直播流 ".into(),
+            ..Config::default()
+        };
+        let mut json = serde_json::to_value(Settings::from(c.clone())).unwrap();
+        assert_eq!(json["en_zh_terms"], c.en_zh_terms);
+        json["source_language"] = "ja".into();
+        let update: Update = serde_json::from_value(json.clone()).unwrap();
+        let c = update.apply(c, |_| false).unwrap();
+        assert_eq!(c.en_zh_terms, "Booth\n live feed = 直播流 ");
+        json.as_object_mut().unwrap().remove("en_zh_terms");
+        let update: Update = serde_json::from_value(json.clone()).unwrap();
+        let c = update.apply(c, |_| false).unwrap();
+        assert!(!c.en_zh_terms.is_empty());
+        json["en_zh_terms"] = "".into();
+        let update: Update = serde_json::from_value(json).unwrap();
+        assert!(update.apply(c, |_| false).unwrap().en_zh_terms.is_empty());
     }
 
     #[test]

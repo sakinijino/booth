@@ -4,8 +4,7 @@
 //! One pipeline instance = one logical translation run. Audio arrives on an
 //! mpsc channel (the producer owns pacing: WAV file streamer, Core Audio tap,
 //! …). Subtitle/status events go out on a broadcast channel consumed by CLI
-//! and GUI alike — this is the single receive path that replaces the
-//! duplicated Translator/TranslatorBridge logic in the Python version.
+//! and desktop UI alike.
 //!
 //! Reconnection: recoverable failures (socket drop, server busy) trigger an
 //! exponential-backoff reconnect with a fresh session, buffering up to
@@ -21,6 +20,7 @@ use tokio::task::JoinHandle;
 use crate::client::{ClientError, VolcanoClient};
 use crate::config::Config;
 use crate::decode::SentenceDecoder;
+use crate::frames::CHUNK_MS;
 use crate::session::ServerEvent;
 
 /// Volcano status codes that indicate a transient server condition.
@@ -99,7 +99,7 @@ impl PcmSink for NullSink {
 
 #[derive(Debug, Clone)]
 pub struct PipelineOptions {
-    /// Audio chunks buffered during an outage (100 ms each; 50 = 5 s).
+    /// Maximum number of packets buffered during an outage.
     pub max_buffer_chunks: usize,
     pub max_reconnect_attempts: u32,
     pub keepalive: Duration,
@@ -113,7 +113,7 @@ pub struct PipelineOptions {
 impl Default for PipelineOptions {
     fn default() -> Self {
         Self {
-            max_buffer_chunks: 50,
+            max_buffer_chunks: (5_000 / CHUNK_MS) as usize,
             max_reconnect_attempts: 10,
             keepalive: Duration::from_secs(20),
             simulate_disconnect_after: None,
@@ -131,7 +131,7 @@ pub enum PipelineError {
 pub struct Pipeline;
 
 impl Pipeline {
-    /// Spawn the pipeline. `audio_rx` delivers 100 ms PCM chunks (16 kHz mono
+    /// Spawn the pipeline. `audio_rx` delivers PCM chunks (16 kHz mono
     /// s16le); closing it ends the session gracefully.
     pub fn start(
         config: Config,
@@ -287,13 +287,7 @@ async fn connect_and_start(
 ) -> Result<VolcanoClient, ClientError> {
     let mut client = VolcanoClient::connect(config).await?;
     *logid = client.log_id.clone();
-    client
-        .start_session(
-            config.mode,
-            &config.source_language,
-            &config.target_language,
-        )
-        .await?;
+    client.start_session(config).await?;
     Ok(client)
 }
 
@@ -486,13 +480,14 @@ struct SilenceDetector(u32);
 
 impl SilenceDetector {
     fn observe(&mut self, pcm: &[u8]) -> Option<bool> {
-        let was_silent = self.0 >= 30;
+        const QUIET_PACKETS: u32 = 3_000u32.div_ceil(CHUNK_MS);
+        let was_silent = self.0 >= QUIET_PACKETS;
         self.0 = if pcm.iter().all(|&s| s == 0) {
             self.0.saturating_add(1)
         } else {
             0
         };
-        (was_silent != (self.0 >= 30)).then_some(!was_silent)
+        (was_silent != (self.0 >= QUIET_PACKETS)).then_some(!was_silent)
     }
 }
 

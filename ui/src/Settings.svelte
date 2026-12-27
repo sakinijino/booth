@@ -12,6 +12,8 @@
   let appKey = $state('')
   let accessKey = $state('')
   let resource = $state('')
+  let terms = $state('')
+  let termCount = $derived(terms.split('\n').filter(line => line.trim()).length)
   let pending = $state(false)
   let message = $state('')
   let ok = $state(false)
@@ -19,6 +21,7 @@
   onMount(() => {
     authMode = config.auth_mode
     resource = config.resource_id
+    terms = config.en_zh_terms ?? ''
     dialog.showModal()
   })
 
@@ -28,7 +31,7 @@
     ok = false
     message = ''
     const keys = authMode === 'api_key' ? { api_key: apiKey } : { app_key: appKey, access_key: accessKey }
-    const draft = { ...config, ...keys, auth_mode: authMode, resource_id: resource }
+    const draft = { ...config, ...keys, auth_mode: authMode, resource_id: resource, en_zh_terms: terms }
     try {
       if (test) {
         await invoke('test_connection', { config: draft })
@@ -77,6 +80,18 @@
       <label>Resource ID {config.env_resource_id ? '（环境变量）' : ''}
         <input type="text" spellcheck="false" autocomplete="off" bind:value={resource} disabled={config.env_resource_id} />
       </label>
+      <details>
+        <summary>
+          英译中术语
+          <span class="spacer"></span>
+          <span class:error={termCount > 1000}>{termCount ? termCount + ' / 1000' : '选填'}</span>
+          <Icon name="down" size={15}/>
+        </summary>
+        <textarea aria-label="英译中术语" aria-describedby="terms-hint" rows="4"
+          spellcheck="false" autocomplete="off" autocapitalize="off"
+          placeholder={'Booth\nlive feed = 直播流'} bind:value={terms}></textarea>
+        <p id="terms-hint">每行填写一个热词或「原文 = 译文」，最多 1000 条。仅在英译中时发送至火山引擎，包括测试连接。术语不保证每次生效。</p>
+      </details>
     </fieldset>
     <div class="notice">首次开始翻译时，请允许 Booth 录制系统音频。翻译期间，正在播放的各应用声音会发送至火山引擎。测试连接不会采集声音。</div>
     {#if message}<p role="status" class:ok class:error={!ok}>{message}</p>{/if}
@@ -95,11 +110,17 @@
   h2 { font-size: 19px; margin: 0 }
   p { line-height: 1.65; margin: 10px 0 16px; color: var(--secondary); overflow-wrap: anywhere }
   .ok { color: var(--teal) }
-  fieldset { display: grid; gap: 14px; border: 0; padding: 0; margin: 0 }
+  fieldset { display: grid; gap: 14px; border: 0; padding: 0; margin: 0; min-width: 0 }
   label { font-weight: 550; font-size: 13px }
   select { appearance: auto; text-align: left }
-  input, select { display: block; width: 100%; margin-top: 6px; font-weight: 400; color: var(--ink);
+  input, select, textarea { display: block; width: 100%; margin-top: 6px; font-weight: 400; color: var(--ink);
     border: 1px solid var(--line); padding: 10px 12px; background: var(--base); border-radius: 8px }
+  summary { padding: 0; font-size: 13px; font-weight: 550; color: var(--ink) }
+  summary span { font-size: 12px; font-weight: 400; color: var(--secondary) }
+  summary .error { color: var(--danger) }
+  details[open] summary :global(svg) { transform: rotate(180deg) }
+  textarea { font-family: inherit; font-size: 13px; line-height: 1.5; resize: vertical }
+  #terms-hint { font-size: 12px; margin: 6px 0 0 }
   .notice { font-size: 12px; color: var(--secondary); background: var(--soft); padding: 11px 13px;
     border-radius: 9px; margin-top: 18px; line-height: 1.65 }
   .actions { margin-top: 20px }

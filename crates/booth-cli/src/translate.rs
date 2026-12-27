@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use booth_core::decode::TTS_SAMPLE_RATE;
-use booth_core::frames::CHUNK_BYTES;
+use booth_core::frames::{CHUNK_BYTES, CHUNK_MS};
 use booth_core::{Config, NullSink, PcmSink, Pipeline, PipelineOptions, SessionEvent};
 use serde_json::json;
 
@@ -40,9 +40,9 @@ pub async fn run(config: &Config, args: TranslateArgs) -> Result<()> {
 
     // Producer: real-time pacing, then trailing silence, then close (EOF).
     let (audio_tx, audio_rx) = tokio::sync::mpsc::channel::<Vec<u8>>(16);
-    let silence_chunks = args.tail_silence_secs as usize * 10;
+    let silence_chunks = (u64::from(args.tail_silence_secs) * 1000).div_ceil(u64::from(CHUNK_MS));
     let producer = tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_millis(100));
+        let mut interval = tokio::time::interval(Duration::from_millis(u64::from(CHUNK_MS)));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut silence_left = silence_chunks;
         loop {

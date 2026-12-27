@@ -1,16 +1,10 @@
-//! Configuration: `~/.booth/config.json`, shared with (and compatible with)
-//! the legacy Python implementation.
-//!
-//! Compatibility contract:
-//! - Unknown keys written by other components (e.g. GUI preferences) are
-//!   preserved across load/save via `extra`.
-//! - Keys the Python version never wrote (`mode`, languages) fall back to
-//!   the same defaults it hardcoded.
-//! - `BOOTH_API_KEY` / `BOOTH_APP_KEY` / `BOOTH_ACCESS_KEY` / `BOOTH_RESOURCE_ID` env vars
-//!   override file values (never persisted back).
+//! Desktop and CLI settings in ~/.booth/config.json. Preserve unknown fields
+//! and keep environment overrides out of the on-disk credentials.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use booth_proto::understanding::Corpus;
 use serde::{Deserialize, Serialize};
 
 pub const WS_URL: &str = "wss://openspeech.bytedance.com/api/v4/ast/v2/translate";
@@ -34,6 +28,10 @@ pub enum ConfigError {
     InvalidField(&'static str),
     #[error("原文和译文请选择不同的语言")]
     SameLanguage,
+    #[error("原文或译文至少有一项须为中文或英语")]
+    UnsupportedLanguagePair,
+    #[error("英译中术语第 {line} 行{reason}")]
+    InvalidTerm { line: usize, reason: &'static str },
 }
 
 /// Translation mode sent in `ReqParams.mode`.
@@ -76,6 +74,9 @@ pub struct Config {
     pub resource_id: String,
     pub source_language: String,
     pub target_language: String,
+    /// One hot word or source = translation per line. Kept across language changes.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub en_zh_terms: String,
     pub mode: Mode,
     pub show_source_text: bool,
     pub auto_scroll: bool,
@@ -95,6 +96,7 @@ impl Default for Config {
             resource_id: DEFAULT_RESOURCE_ID.to_string(),
             source_language: "en".to_string(),
             target_language: "zh".to_string(),
+            en_zh_terms: String::new(),
             mode: Mode::default(),
             show_source_text: true,
             auto_scroll: true,
@@ -134,8 +136,7 @@ impl Config {
         Ok(config)
     }
 
-    /// `load()` + fail if credentials are missing (CLI entry point behavior,
-    /// mirrors Python `Config.load`).
+    /// Load and validate credentials before opening any device.
     pub fn load_validated(path: &Path) -> Result<Self, ConfigError> {
         let config = Self::load(path)?;
         config.validate()?;
@@ -177,7 +178,54 @@ impl Config {
         {
             return Err(ConfigError::SameLanguage);
         }
-        Ok(())
+        let supported = |s: &str| s.eq_ignore_ascii_case("en") || s.eq_ignore_ascii_case("zh");
+        if !supported(&self.source_language) && !supported(&self.target_language) {
+            return Err(ConfigError::UnsupportedLanguagePair);
+        }
+        self.session_corpus().map(|_| ())
+    }
+
+    /// Validate all edits, but send terms only for the effective English-to-Chinese pair.
+    pub(crate) fn session_corpus(&self) -> Result<Option<Corpus>, ConfigError> {
+        let enabled = self.source_language.eq_ignore_ascii_case("en")
+            && self.target_language.eq_ignore_ascii_case("zh");
+        let mut seen = HashSet::new();
+        let mut corpus = Corpus::default();
+        for (index, line) in self.en_zh_terms.lines().enumerate() {
+            let line = line.trim();
+            if line.is_empty() {
+                continue;
+            }
+            let invalid = |reason| ConfigError::InvalidTerm {
+                line: index + 1,
+                reason,
+            };
+            if seen.len() == 1000 {
+                return Err(invalid("超出上限，最多可填写 1000 条"));
+            }
+            let (source, translation) = match line.split_once('=') {
+                Some((source, translation)) => {
+                    let (source, translation) = (source.trim(), translation.trim());
+                    if source.is_empty() || translation.is_empty() {
+                        return Err(invalid("的等号两侧都需要填写内容"));
+                    }
+                    (source, Some(translation))
+                }
+                None => (line, None),
+            };
+            if !seen.insert(source) {
+                return Err(invalid("的原文重复"));
+            }
+            if enabled {
+                match translation {
+                    Some(text) => {
+                        corpus.glossary_list.insert(source.into(), text.into());
+                    }
+                    None => corpus.hot_words_list.push(source.into()),
+                }
+            }
+        }
+        Ok((enabled && !seen.is_empty()).then_some(corpus))
     }
 
     pub fn save(&self, path: &Path) -> Result<(), ConfigError> {
@@ -258,7 +306,7 @@ mod tests {
     }
 
     #[test]
-    fn defaults_match_python_constants() {
+    fn defaults_to_english_to_chinese_speech() {
         let c = Config::default();
         assert_eq!(c.resource_id, "volc.service_type.10053");
         assert_eq!(c.source_language, "en");
@@ -267,7 +315,7 @@ mod tests {
     }
 
     #[test]
-    fn loads_python_written_config() {
+    fn loads_booth_1_credentials() {
         // Settings written by the v1 desktop app.
         let dir = tempfile::tempdir().unwrap();
         let path = write_json(
@@ -410,6 +458,40 @@ mod tests {
         let path = write_json(&dir, "{");
         assert!(Config::default().save(&path).is_err());
         assert_eq!(std::fs::read_to_string(path).unwrap(), "{");
+    }
+
+    #[test]
+    fn terms_reject_empty_sides_and_duplicate_sources_without_echoing_input() {
+        let mut c = Config {
+            api_key: "test".into(),
+            ..Config::default()
+        };
+        for invalid in [" = private", "private =  ", "  private  ", "private = 私有"] {
+            c.en_zh_terms = format!("private\n\n{invalid}");
+            let error = c.validate().unwrap_err();
+            assert!(matches!(error, ConfigError::InvalidTerm { line: 3, .. }));
+            assert!(!error.to_string().contains("private"));
+        }
+        c.en_zh_terms = "word = 词\nword = 单词".into();
+        assert!(matches!(
+            c.validate(),
+            Err(ConfigError::InvalidTerm { line: 2, .. })
+        ));
+    }
+
+    #[test]
+    fn terms_limit_counts_only_nonempty_lines() {
+        let mut c = Config {
+            api_key: "test".into(),
+            en_zh_terms: (0..1000).map(|i| format!("\nword{i}\n")).collect(),
+            ..Config::default()
+        };
+        c.validate().unwrap();
+        c.en_zh_terms.push_str("one too many");
+        assert!(matches!(
+            c.validate(),
+            Err(ConfigError::InvalidTerm { line: 2001, .. })
+        ));
     }
 
     #[test]

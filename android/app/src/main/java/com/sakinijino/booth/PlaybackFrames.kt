@@ -1,10 +1,12 @@
 package com.sakinijino.booth
 
-/** Collect short AudioRecord reads into owned 100 ms packets of 16 kHz mono PCM16. */
+/** Collect short AudioRecord reads into owned AST packets of mono PCM16. */
 internal class PlaybackFrames {
     companion object {
-        const val BYTES = 3_200
-        private const val QUIET_FRAMES = 30
+        const val SAMPLE_RATE = 16_000
+        const val FRAME_MS = 80
+        const val BYTES = SAMPLE_RATE * FRAME_MS / 1_000 * 2
+        private const val QUIET_FRAMES = (3_000 + FRAME_MS - 1) / FRAME_MS
     }
 
     var buffer = ByteArray(BYTES)

@@ -4,8 +4,7 @@
 
 //! Prost-generated types for the Volcano AST protocol.
 //!
-//! Sources of truth are the `.proto` files in `protos/` (shared with the
-//! legacy Python implementation). Packages all share the `data.speech.`
+//! Both mobile and desktop clients use the `.proto` files in `protos/`. Packages all share the `data.speech.`
 //! prefix and are mounted as flat sibling modules so that prost's relative
 //! `super::` cross-package paths resolve.
 

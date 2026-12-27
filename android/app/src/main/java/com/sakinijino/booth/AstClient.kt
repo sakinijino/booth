@@ -30,7 +30,7 @@ class AstClient(
 ) {
     companion object {
         private const val MAX_RETRIES = 10
-        private const val BACKLOG = 50 // most recent five seconds, including the reconnect handshake
+        private const val BACKLOG = 5_000 / PlaybackFrames.FRAME_MS
         private val http by lazy {
             OkHttpClient.Builder()
                 .followRedirects(false)
@@ -77,14 +77,18 @@ class AstClient(
     private var sessionId = ""
     private var attempt = 0
     private var liveSince: Long? = null
-    private var hadSession = false
+    @Volatile private var stopRequested = false
     private var finishing = false
     private var started = false
 
     fun start() = worker.execute {
         if (started || worker.isShutdown) return@execute
         started = true
-        if (config.ready) connect() else complete("请先填写完整的 API 凭据和资源 ID")
+        when {
+            !config.ready -> complete("请先填写完整的 API 凭据和资源 ID")
+            !supportedPair(config.source, config.target) -> complete("请选择两种不同的语言，其中一种须为中文或英语。")
+            else -> connect()
+        }
     }
 
     fun setVolume(percent: Int) {
@@ -92,10 +96,11 @@ class AstClient(
     }
 
     fun sendAudio(pcm: ByteArray) {
-        if (pcm.size != AstProtocol.CHUNK_BYTES || worker.isShutdown) return
+        if (probe || stopRequested || worker.isShutdown || pcm.size != PlaybackFrames.BYTES) return
         val chunk = pcm.copyOf() // capture may immediately reuse its read buffer
         worker.execute {
-            if (!hadSession || finishing || worker.isShutdown) return@execute
+            if (!started || finishing || worker.isShutdown) return@execute
+            // Keep the opening words during both the initial handshake and retries.
             if (backlog.size >= BACKLOG) backlog.removeFirst()
             backlog.addLast(chunk)
             flushAudio()
@@ -105,8 +110,9 @@ class AstClient(
     private fun flushAudio() {
         val ws = socket ?: return
         if (liveSince == null) return
-        while (backlog.isNotEmpty()) {
-            if (ws.queueSize() > BACKLOG * 3600L || !ws.send(AstProtocol.task(sessionId, backlog.first))) {
+        while (!stopRequested && backlog.isNotEmpty()) {
+            val task = AstProtocol.task(sessionId, backlog.first)
+            if (ws.queueSize() >= BACKLOG * task.size.toLong() || !ws.send(task)) {
                 lost("音频上传中断，请检查网络")
                 return
             }
@@ -115,19 +121,25 @@ class AstClient(
     }
 
     /** Stop accepting audio but continue receiving final captions and speech. */
-    fun finish() = worker.execute {
-        if (finishing || worker.isShutdown) return@execute
-        finishing = true
-        deadline?.cancel(false)
-        if (liveSince == null || socket?.send(AstProtocol.finish(sessionId)) != true) {
-            complete()
-        } else {
-            deadline = worker.schedule({ complete() }, 5, TimeUnit.SECONDS)
+    fun finish() {
+        stopRequested = true
+        worker.execute {
+            if (finishing || worker.isShutdown) return@execute
+            finishing = true
+            deadline?.cancel(false)
+            if (liveSince == null || socket?.send(AstProtocol.finish(sessionId)) != true) {
+                complete()
+            } else {
+                deadline = worker.schedule({ complete() }, 5, TimeUnit.SECONDS)
+            }
         }
     }
 
     /** Forced teardown, including a pending handshake, retry timer or playback. */
-    fun close() = worker.execute { complete(notify = false) }
+    fun close() {
+        stopRequested = true
+        worker.execute { complete(notify = false) }
+    }
 
     private fun connect() {
         logId = null
@@ -152,9 +164,15 @@ class AstClient(
 
     private val events = object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) = dispatch(webSocket) {
+            if (stopRequested) return@dispatch
             logId = response.header("X-Tt-Logid")
             handshakeTimeout()
-            if (!webSocket.send(AstProtocol.start(sessionId, config))) lost("翻译会话启动失败")
+            val start = try {
+                AstProtocol.start(sessionId, config)
+            } catch (_: IllegalArgumentException) {
+                return@dispatch complete("请在设置中检查英译中术语。")
+            }
+            if (!webSocket.send(start)) lost("翻译会话启动失败")
         }
 
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) = dispatch(webSocket) {
@@ -202,7 +220,6 @@ class AstClient(
                     return
                 }
                 liveSince = System.nanoTime()
-                hadSession = true
                 listener.onStarted()
                 flushAudio()
             }

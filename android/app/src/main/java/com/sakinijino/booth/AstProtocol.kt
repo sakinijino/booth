@@ -6,6 +6,7 @@ import data.speech.ast.AstService.TranslateRequest
 import data.speech.common.Rpcmeta.RequestMeta
 import data.speech.event.Events.Type
 import data.speech.understanding.AuBase.Audio
+import data.speech.understanding.AuBase.Corpus
 import data.speech.understanding.AuBase.User
 import okhttp3.Request
 import okio.ByteString.Companion.toByteString
@@ -13,7 +14,7 @@ import java.util.UUID
 
 /** Same wire format and headers as booth-core. Keys belong only in the HTTPS upgrade. */
 internal object AstProtocol {
-    const val CHUNK_BYTES = 3200
+    const val MAX_TERMS = 1_000
     private val user = User.newBuilder().setUid("booth_client").setDid("booth_client").build()
     private val target = Audio.newBuilder().setFormat("ogg_opus").setRate(24_000).build()
 
@@ -38,7 +39,24 @@ internal object AstProtocol {
 
     // The API expects "wav" metadata but bare little-endian mono PCM, without a WAV header.
     private fun audio(pcm: ByteString) = Audio.newBuilder()
-        .setFormat("wav").setRate(16_000).setBits(16).setChannel(1).setBinaryData(pcm)
+        .setFormat("wav").setRate(PlaybackFrames.SAMPLE_RATE).setBits(16).setChannel(1).setBinaryData(pcm)
+
+    /** Parse the optional English → Chinese hints without putting user content in errors. */
+    fun parseEnZhTerms(text: String): Corpus? {
+        val seen = mutableSetOf<String>()
+        val corpus = Corpus.newBuilder()
+        text.lineSequence().forEachIndexed { index, line ->
+            if (line.isBlank()) return@forEachIndexed
+            require(seen.size < MAX_TERMS) { "英译中术语最多支持 $MAX_TERMS 条。" }
+            val source = line.substringBefore('=').trim()
+            val translation = if ('=' in line) line.substringAfter('=').trim() else null
+            require(source.isNotEmpty() && translation != "") { "第 ${index + 1} 行的原词或译文为空。" }
+            require(seen.add(source)) { "第 ${index + 1} 行的原词重复。" }
+            if (translation == null) corpus.addHotWordsList(source)
+            else corpus.putGlossaryList(source, translation)
+        }
+        return if (seen.isEmpty()) null else corpus.build()
+    }
 
     fun start(id: String, config: BoothConfig) = frame(id, Type.StartSession)
         .setSourceAudio(audio(ByteString.EMPTY))
@@ -46,6 +64,11 @@ internal object AstProtocol {
         .setRequest(
             ReqParams.newBuilder().setMode(config.mode)
                 .setSourceLanguage(config.source).setTargetLanguage(config.target)
+                .apply {
+                    if (config.source == "en" && config.target == "zh") {
+                        parseEnZhTerms(config.enZhTerms)?.let { setCorpus(it) }
+                    }
+                }
         )
         .build().toByteArray().toByteString()
 

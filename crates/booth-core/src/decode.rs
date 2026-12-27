@@ -1,14 +1,5 @@
-//! Incremental Ogg Opus decoding for TTS sentences.
-//!
-//! The server streams each sentence as an independent Ogg Opus stream in
-//! ~3 KB fragments (event 352). Measured against the real service, every
-//! fragment carries multiple complete small pages, so PCM can start flowing
-//! after the very first fragment — no need to wait for sentence end (the old
-//! Python/ffmpeg implementation buffered the whole sentence, then forked an
-//! ffmpeg process per sentence).
-//!
-//! Ogg framing is parsed by hand (pages + lacing-value packet reassembly);
-//! packets go straight to libopus. Output is 24 kHz mono i16.
+//! Incremental Ogg Opus decoding. Each sentence has its own stream. Rebuild
+//! packets across Ogg pages and submit them to libopus as they arrive.
 
 use opus::{Channels, Decoder};
 

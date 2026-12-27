@@ -11,6 +11,9 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+internal fun supportedPair(source: String, target: String) =
+    source != target && (source == "zh" || source == "en" || target == "zh" || target == "en")
+
 data class BoothConfig(
     val appKey: String = "",
     val accessKey: String = "",
@@ -23,6 +26,7 @@ data class BoothConfig(
     val volume: Int = 100,
     val showSource: Boolean = true,
     val autoScroll: Boolean = true,
+    val enZhTerms: String = "",
 ) {
     val ready get() = resourceId.isNotBlank() &&
         if (singleKey) apiKey.isNotBlank() else appKey.isNotBlank() && accessKey.isNotBlank()
@@ -57,6 +61,7 @@ internal class ConfigStore(context: Context) {
             appKey = keys?.getString("app") ?: "",
             accessKey = keys?.getString("access") ?: "",
             apiKey = keys?.optString("api") ?: "",
+            enZhTerms = keys?.optString("enZhTerms") ?: "",
             singleKey = prefs.getBoolean("singleKey", keys == null),
             resourceId = prefs.getString("resource", null) ?: defaults.resourceId,
             source = prefs.getString("source", null) ?: defaults.source,
@@ -70,11 +75,13 @@ internal class ConfigStore(context: Context) {
 
     fun save(old: BoothConfig, next: BoothConfig) {
         val edit = prefs.edit()
-        if (old.appKey != next.appKey || old.accessKey != next.accessKey || old.apiKey != next.apiKey) {
-            if (next.appKey.isEmpty() && next.accessKey.isEmpty() && next.apiKey.isEmpty()) {
+        if (old.appKey != next.appKey || old.accessKey != next.accessKey ||
+            old.apiKey != next.apiKey || old.enZhTerms != next.enZhTerms) {
+            if (next.appKey.isEmpty() && next.accessKey.isEmpty() && next.apiKey.isEmpty() && next.enZhTerms.isEmpty()) {
                 edit.remove("credentials")
             } else {
                 val data = JSONObject().put("app", next.appKey).put("access", next.accessKey).put("api", next.apiKey)
+                    .put("enZhTerms", next.enZhTerms)
                 val gcm = cipher
                 gcm.init(Cipher.ENCRYPT_MODE, key(true))
                 val bytes = gcm.iv + gcm.doFinal(data.toString().toByteArray())

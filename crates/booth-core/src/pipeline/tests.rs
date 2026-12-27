@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn silence_reports_only_transitions() {
     let mut detector = SilenceDetector::default();
-    for _ in 0..29 {
+    for _ in 0..37 {
         assert_eq!(detector.observe(&[0]), None);
     }
     assert_eq!(detector.observe(&[0]), Some(true));
@@ -71,7 +71,9 @@ async fn exchange(mode: crate::Mode) -> usize {
             let req = TranslateRequest::decode(frame).unwrap();
             assert_eq!(req.event, expected as i32);
             if expected == Type::StartSession {
-                assert_eq!(req.request.unwrap().mode, mode.as_str());
+                let params = req.request.unwrap();
+                assert_eq!(params.mode, mode.as_str());
+                assert_eq!(params.corpus.unwrap().hot_words_list, ["Booth"]);
                 let started = TranslateResponse {
                     event: Type::SessionStarted as i32,
                     ..Default::default()
@@ -80,7 +82,10 @@ async fn exchange(mode: crate::Mode) -> usize {
                     .await
                     .unwrap();
             } else if expected == Type::TaskRequest {
-                assert_eq!(req.source_audio.unwrap().binary_data, vec![1; 3200]);
+                assert_eq!(
+                    req.source_audio.unwrap().binary_data,
+                    vec![1; crate::frames::CHUNK_BYTES]
+                );
             }
         }
         // Tail events arrive *after* the producer closes. Even an unexpected
@@ -114,10 +119,18 @@ async fn exchange(mode: crate::Mode) -> usize {
         }
     };
     let pipeline = async move {
-        client.start_session(mode, "en", "zh").await.unwrap();
+        let config = Config {
+            mode,
+            en_zh_terms: "Booth".into(),
+            ..Config::default()
+        };
+        client.start_session(&config).await.unwrap();
         assert!(!client.session_id.is_empty());
         let (audio, rx) = mpsc::channel(1);
-        audio.send(vec![1; 3200]).await.unwrap();
+        audio
+            .send(vec![1; crate::frames::CHUNK_BYTES])
+            .await
+            .unwrap();
         drop(audio);
         let mut sink = CountingSink::default();
         let (tx, mut events) = broadcast::channel(16);

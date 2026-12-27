@@ -153,7 +153,8 @@ internal class BoothScreen(private val host: MainActivity) : LinearLayout(host) 
 
     private fun chooseLanguage(from: Boolean) {
         val c = Booth.config
-        val available = languages.filterKeys { it != if (from) c.target else c.source }
+        val other = if (from) c.target else c.source
+        val available = languages.filterKeys { supportedPair(it, other) }
         val checked = available.keys.indexOf(if (from) c.source else c.target)
         AlertDialog.Builder(host)
             .setTitle(if (from) "原文语言" else "译文语言")

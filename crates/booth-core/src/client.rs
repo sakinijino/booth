@@ -1,6 +1,6 @@
 //! WebSocket client for the Volcano AST service.
 //!
-//! Mirrors the Python `VolcanoClient` behavior: credentials travel as HTTP
+//! Credentials travel as HTTP
 //! headers on the handshake, frames are bare protobuf, and the server's
 //! `X-Tt-Logid` response header is kept for troubleshooting.
 
@@ -16,7 +16,7 @@ use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::{connect_async_with_config, MaybeTlsStream, WebSocketStream};
 use uuid::Uuid;
 
-use crate::config::{AuthMode, Config, Mode, WS_URL};
+use crate::config::{AuthMode, Config, WS_URL};
 use crate::frames;
 use crate::session::ServerEvent;
 
@@ -85,13 +85,7 @@ impl VolcanoClient {
     /// Validate credentials and language pair without opening audio devices.
     pub async fn check(config: &Config) -> Result<(), ClientError> {
         let mut client = Self::connect(config).await?;
-        client
-            .start_session(
-                config.mode,
-                &config.source_language,
-                &config.target_language,
-            )
-            .await?;
+        client.start_session(config).await?;
         client.close().await;
         Ok(())
     }
@@ -107,7 +101,6 @@ impl VolcanoClient {
         let connect_id = Uuid::new_v4().to_string();
         let request = handshake(config, &connect_id)?;
 
-        // Python uses max_size=1GB; the server can send large frames.
         let ws_config = WebSocketConfig::default()
             .max_message_size(Some(256 * 1024 * 1024))
             .max_frame_size(Some(64 * 1024 * 1024));
@@ -146,14 +139,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin> VolcanoClient<S> {
     }
 
     /// Send StartSession and wait for SessionStarted.
-    pub async fn start_session(
-        &mut self,
-        mode: Mode,
-        source_language: &str,
-        target_language: &str,
-    ) -> Result<String, ClientError> {
+    pub async fn start_session(&mut self, config: &Config) -> Result<String, ClientError> {
         self.session_id = Uuid::new_v4().to_string();
-        let frame = frames::start_session(&self.session_id, mode, source_language, target_language);
+        let frame = frames::start_session(&self.session_id, config)
+            .map_err(|e| ClientError::Protocol(e.to_string()))?;
         let event = timeout(Duration::from_secs(10), async {
             self.ws.send(WsMessage::Binary(frame.into())).await?;
             self.next_event().await
@@ -247,11 +236,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn handshake_rejects_invalid_pair_and_terms_before_connecting() {
+        let mut c = Config {
+            api_key: "test".into(),
+            source_language: "fr".into(),
+            target_language: "ja".into(),
+            ..Config::default()
+        };
+        assert!(handshake(&c, "test").is_err());
+        c.target_language = "en".into();
+        assert!(handshake(&c, "test").is_ok());
+        c.source_language = "en".into();
+        c.target_language = "zh".into();
+        c.en_zh_terms = "private = ".into();
+        assert!(handshake(&c, "test").is_err());
+    }
+
+    #[test]
     fn handshake_sends_only_selected_credentials_and_masks_debug_output() {
         let mut c = Config {
             api_key: "private-single".into(),
             app_key: "private-app".into(),
             access_key: "private-access".into(),
+            en_zh_terms: "private-term".into(),
             ..Config::default()
         };
         let api = handshake(&c, "test").unwrap();

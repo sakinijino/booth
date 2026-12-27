@@ -60,8 +60,12 @@ class BoothSessionTest {
                 assertFalse(config.toString().contains(key))
             }
             assertFalse(prefs.getString("credentials", null).isNullOrBlank())
+            val terms = config.copy(enZhTerms = "PrivateTerm\naudio = 音频")
+            store.save(config, terms)
+            assertEquals(terms, ConfigStore(isolated).load())
+            assertFalse(prefs.all.toString().contains("PrivateTerm"))
             val cleared = config.copy(appKey = "", accessKey = "")
-            store.save(config, cleared)
+            store.save(terms, cleared)
             assertFalse(prefs.contains("credentials"))
             assertEquals(cleared, ConfigStore(isolated).load())
         } finally {

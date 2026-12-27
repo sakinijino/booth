@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 command_name=${1:-run}
 
 require() {
-  command -v "$1" >/dev/null || { echo "缺少 $1，请按 README.md 安装开发工具。" >&2; exit 1; }
+  command -v "$1" >/dev/null || { echo "缺少 $1，请按 CONTRIBUTING.md 安装开发工具。" >&2; exit 1; }
 }
 
 prepare_ui() {

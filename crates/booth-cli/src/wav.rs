@@ -1,4 +1,4 @@
-//! Stream a WAV file as 100 ms, 16 kHz mono s16le chunks.
+//! Stream a WAV file as 16 kHz mono s16le chunks.
 //! Only the two adjacent input frames used for interpolation are retained.
 
 use std::{io::Read, path::Path};
@@ -130,7 +130,7 @@ mod tests {
 
     #[test]
     fn upsamples_stereo_across_chunks_and_repeats_last_sample() {
-        let mut stream = wav(8000, 802);
+        let mut stream = wav(8000, CHUNK_BYTES / 4 + 2);
         let first = stream.next_chunk().unwrap().unwrap();
         assert_eq!(first.len(), CHUNK_BYTES);
         let last = stream.next_chunk().unwrap().unwrap();
@@ -149,9 +149,10 @@ mod tests {
     fn downsampling_uses_exact_sample_counts() {
         let mut stream = wav(44100, 44100);
         assert_eq!(stream.seconds(), 1.);
-        for _ in 0..10 {
+        for _ in 0..12 {
             assert_eq!(stream.next_chunk().unwrap().unwrap().len(), CHUNK_BYTES);
         }
+        assert_eq!(stream.next_chunk().unwrap().unwrap().len(), 1280);
         assert!(stream.next_chunk().unwrap().is_none());
     }
 

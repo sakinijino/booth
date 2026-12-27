@@ -14,6 +14,12 @@ ui/dist/
 .env
 .env.*
 /capture.wav
+/events.jsonl
+/translation.wav
+*.p12
+*.pass
+*.jks
+*.keystore
 
 # Left over in checkouts upgraded from Booth 1
 .venv/

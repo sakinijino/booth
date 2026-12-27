@@ -6,6 +6,7 @@ import android.graphics.drawable.ColorDrawable
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.View
 import android.view.Window
 import android.view.WindowManager
@@ -25,6 +26,16 @@ internal class ServiceSettings(private val host: MainActivity) {
     private val key = field("App Key", config.appKey.isNotEmpty())
     private val access = field("Access Key", config.accessKey.isNotEmpty())
     private val resource = field("Resource ID", false, false).apply { setText(config.resourceId) }
+    private val terms = field("英译中术语", false, false).apply {
+        setSingleLine(false)
+        inputType = inputType or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        gravity = Gravity.TOP or Gravity.START
+        paddingDp(12, 9)
+        hint = "Booth\nstreaming = 流式传输"
+        setText(config.enZhTerms)
+    }
+    private val termPanel = host.column()
     private val test = Action(host, "测试连接") { submit(true) }
     private val save = Action(host, "保存设置") { submit(false) }
     private var cancelTest: (() -> Unit)? = null
@@ -65,6 +76,18 @@ internal class ServiceSettings(private val host: MainActivity) {
             put(switchMode, MATCH, 44)
             selectMode(singleKey)
             row("Resource ID", resource)
+            put(Action(host, "英译中术语", R.drawable.ui_down, endIcon = true) {
+                val expand = termPanel.visibility != View.VISIBLE
+                termPanel.visible(expand)
+                if (expand) terms.requestFocus()
+            }.apply { style(Ink.teal) }, MATCH, 44)
+            put(termPanel.apply {
+                visible(false)
+                put(host.label("每行填写一个热词或「原词 = 译文」，最多 ${AstProtocol.MAX_TERMS} 条。仅在英译中时发送给火山引擎（含测试连接），不保证每次生效。", 13, Ink.secondary).apply {
+                    labelFor = terms.id
+                })
+                put(terms, MATCH, 118, top = 6)
+            })
             put(host.label("测试连接不会采集声音。实时翻译会向火山引擎发送播放音频，可能产生服务费用。", 13, Ink.secondary).apply {
                 paddingDp(12, 12)
                 background = host.rounded(Ink.base, 12)
@@ -124,7 +147,7 @@ internal class ServiceSettings(private val host: MainActivity) {
     }
 
     private fun pending(value: Boolean) {
-        for (field in listOf(api, key, access, resource)) field.isEnabled = !value
+        for (field in listOf(api, key, access, resource, terms)) field.isEnabled = !value
         switchMode.available(!value)
         test.available(!value)
         save.available(!value)
@@ -138,9 +161,18 @@ internal class ServiceSettings(private val host: MainActivity) {
             appKey = if (singleKey) config.appKey else key.text.toString().trim().ifEmpty { config.appKey },
             accessKey = if (singleKey) config.accessKey else access.text.toString().trim().ifEmpty { config.accessKey },
             resourceId = resource.text.toString().trim(),
+            enZhTerms = terms.text.toString().trim(),
         )
         if (!draft.ready) {
             message(if (singleKey) "请填写 API Key 和 Resource ID。" else "请填写 App Key、Access Key 和 Resource ID。", false)
+            return
+        }
+        try {
+            AstProtocol.parseEnZhTerms(draft.enZhTerms)
+        } catch (error: IllegalArgumentException) {
+            termPanel.visible(true)
+            terms.requestFocus()
+            message(error.message ?: "请检查英译中术语。", false)
             return
         }
         if (!testOnly) {
