@@ -40,11 +40,6 @@ val generateAst by tasks.registering(Exec::class) {
     }
 }
 
-val demoAssets = tasks.register<Sync>("prepareDemo") {
-    from("../../testdata/replay") { include("harvard_en_zh_s2s.jsonl") }
-    into(layout.buildDirectory.dir("generated/demo").get().asFile)
-}
-
 android {
     namespace = "com.sakinijino.booth"
     compileSdk = 37
@@ -52,8 +47,8 @@ android {
         applicationId = "com.sakinijino.booth"
         minSdk = 29
         targetSdk = 37
-        versionCode = providers.gradleProperty("boothVersionCode").getOrElse("2000005").toInt()
-        versionName = providers.gradleProperty("boothVersionName").getOrElse("2.0.5")
+        versionCode = providers.gradleProperty("boothVersionCode").getOrElse("2001000").toInt()
+        versionName = providers.gradleProperty("boothVersionName").getOrElse("2.1.0")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
@@ -63,10 +58,9 @@ android {
     sourceSets {
         getByName("main") {
             java.directories.add(generated.get().asFile.path)
-            assets.directories.add(layout.buildDirectory.dir("generated/demo").get().asFile.path)
         }
         getByName("androidTest").assets.directories.add("../../testdata/replay")
     }
 }
 
-tasks.named("preBuild") { dependsOn(generateAst, demoAssets) }
+tasks.named("preBuild") { dependsOn(generateAst) }

@@ -9,7 +9,6 @@ import android.view.WindowManager
 import android.view.inspector.WindowInspector
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -17,8 +16,6 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class BoothSessionTest {
@@ -56,16 +53,9 @@ class BoothSessionTest {
             instrumentation.waitForIdleSync()
             onMain {
                 val gear = find("设置")
-                val captions = find(if (Booth.overlayVisible) "关闭浮动字幕" else "开启浮动字幕")
                 assertTrue(gear.width >= (48 * app.resources.displayMetrics.density).toInt())
-                assertEquals(gear.width, captions.width)
-                assertEquals(gear.height, captions.height)
-                assertEquals(Booth.overlayVisible, captions.isSelected)
-                assertEquals(captions.contentDescription, captions.tooltipText)
-                val gearPosition = IntArray(2).also(gear::getLocationInWindow)
-                val captionsPosition = IntArray(2).also(captions::getLocationInWindow)
-                assertEquals(gearPosition[1], captionsPosition[1])
-                assertEquals(gearPosition[0], captionsPosition[0] + captions.width)
+                assertTrue(runCatching { find("开启浮动字幕") }.isFailure)
+                assertTrue(runCatching { find("体验离线字幕") }.isFailure)
                 assertTrue(gear.performClick())
             }
             instrumentation.waitForIdleSync()
@@ -73,6 +63,7 @@ class BoothSessionTest {
                 assertTrue(find("外观").isEnabled)
                 assertTrue(find("翻译服务设置").isEnabled)
                 assertTrue(find("检测系统音频").isEnabled)
+                assertTrue(find("字幕预览").isEnabled)
                 assertTrue(find("版本与更新").performClick())
             }
             instrumentation.waitForIdleSync()
@@ -176,57 +167,86 @@ class BoothSessionTest {
         }
     }
 
-    @Test fun demoStopsWithExportableCaptionsAndReleasesOverlay() {
-        assumeTrue(onMain { !Booth.active && Booth.entries.isEmpty() && !Booth.overlayVisible })
-        val translated = CountDownLatch(1)
-        val unsubscribe = onMain {
-            Booth.listen {
-                if (Booth.entries.firstOrNull()?.translationFinal == true) translated.countDown()
-            }
-        }
-        try {
-            onMain {
-                Booth.startDemo()
-                assertEquals(Phase.DEMO, Booth.phase)
-                assertTrue(Booth.active)
-                assertEquals(Settings.canDrawOverlays(app), Booth.overlayVisible)
-                if (Booth.overlayVisible) {
-                    Booth.showOverlay(false)
-                    assertFalse(panelAttached())
-                    assertTrue(Booth.showOverlay(true))
-                }
-            }
-            assertTrue("First translation did not finish", translated.await(12, TimeUnit.SECONDS))
+    @Test fun inAppPreviewAlsoWorksWithoutOverlayPermission() {
+        assumeTrue(onMain { !Booth.active && !Booth.overlayVisible })
+        androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { it.openControls() }
             instrumentation.waitForIdleSync()
             onMain {
-                assertEquals(Settings.canDrawOverlays(app), panelAttached())
-                Booth.stop()
-                assertEquals(Phase.IDLE, Booth.phase)
+                assertTrue(find("原文语言").isEnabled)
+                assertTrue(find("联动播放器").isEnabled)
+                assertTrue(find("返回字幕").performClick())
+            }
+            instrumentation.waitForIdleSync()
+            onMain {
+                assertTrue(find("关闭预览").performClick())
+                assertFalse(Booth.active || Booth.overlayVisible)
+            }
+        }
+    }
+
+    @Test fun previewNeverStartsCaptureOrReplacesTranscript() {
+        assumeTrue(onMain { !Booth.active && !Booth.overlayVisible })
+        val history = onMain { Booth.entries }
+        val original = onMain { Booth.config }
+        try {
+            onMain {
+                val allowed = Settings.canDrawOverlays(app)
+                assertEquals(allowed, Booth.previewOverlay())
+                assertFalse(Booth.active)
+                assertEquals(allowed, Booth.overlayVisible)
+                assertTrue(history === Booth.entries)
+            }
+            instrumentation.waitForIdleSync()
+            onMain {
+                if (Booth.overlayVisible) {
+                    assertTrue(panelAttached())
+                    assertTrue(find("关闭预览").performClick())
+                }
                 assertFalse(Booth.active)
                 assertFalse(Booth.overlayVisible)
                 assertFalse(panelAttached())
-                val source = "The birch canoe slid on the smooth planks."
-                val translation = "桦木独木舟在光滑的木板上滑动。"
-                val txt = Booth.export("txt")
-                assertTrue(txt.contains(translation))
-                assertEquals(Booth.config.showSource, txt.contains(source))
-                val srt = Booth.export("srt")
-                assertTrue(srt.startsWith("1\n00:00:00,432 --> 00:00:03,152\n"))
-                assertTrue(srt.contains(translation))
-                val row = JSONArray(Booth.export("json")).getJSONObject(0)
-                assertEquals(translation, row.getString("translation"))
-                assertEquals(Booth.config.showSource, row.has("source"))
-                assertEquals(432, row.getInt("start_ms"))
-                assertEquals(3152, row.getInt("end_ms"))
-                Booth.clear()
-                assertTrue(Booth.entries.isEmpty())
-                assertTrue(Booth.export("txt").isEmpty())
+                assertEquals(original, Booth.config)
             }
         } finally {
+            onMain { Booth.showOverlay(false) }
+        }
+    }
+
+    @Test fun pauseShowsControlsAndCanBeMinimizedWithoutEndingCapture() {
+        assumeTrue(Settings.canDrawOverlays(app))
+        assumeTrue(onMain { !Booth.active && !Booth.overlayVisible && Booth.entries.isEmpty() })
+        val control = object : SessionControl {
+            override fun pause() = Booth.paused()
+            override fun restart() { Booth.restartLive(Booth::end) }
+            override fun finish() = Booth.end(null)
+        }
+        fun click(title: String) {
+            instrumentation.waitForIdleSync()
+            onMain { assertTrue(find(title).performClick()) }
+        }
+        val original = onMain { Booth.config }
+        try {
+            onMain { Booth.beginLive(control, Booth::end) }
+            click("暂停翻译")
+            assertEquals(Phase.PAUSED, onMain { Booth.phase })
+            click("交换语言")
+            assertEquals(original.target, onMain { Booth.config.source })
+            click("返回字幕")
+            click("继续翻译")
+            assertEquals(Phase.CONNECTING, onMain { Booth.phase })
+            click("暂停翻译")
+            click("缩成悬浮球")
+            assertEquals(Phase.PAUSED, onMain { Booth.phase })
+            click("展开悬浮字幕")
+            click("继续翻译")
+            click("暂停翻译")
+            click("结束翻译")
+            assertFalse(onMain { Booth.active || panelAttached() })
+        } finally {
             onMain {
-                unsubscribe()
-                if (Booth.phase == Phase.DEMO) Booth.stop()
-                if (!Booth.active) Booth.clear()
+                if (Booth.active) Booth.end(null)
+                if (Booth.config != original) Booth.save(original)
             }
         }
     }

@@ -37,6 +37,7 @@ internal class SettingsMenu(private val host: MainActivity) : FrameLayout(host) 
 
     private fun openMenu() {
         if (popup != null) return
+        host.dismissPreview()
         val items = host.column().apply { paddingDp(0, 8) }
         fun item(title: String, icon: Int, enabled: Boolean, action: () -> Unit) = host.row().apply {
             isFocusable = true
@@ -65,6 +66,11 @@ internal class SettingsMenu(private val host: MainActivity) : FrameLayout(host) 
             put(host.label(host.appearance.label, 14, ink.secondary), WRAP)
         }
         items.put(View(host).apply { setBackgroundColor(ink.line) }, MATCH, 1)
+        if (Booth.active) {
+            item("找回浮窗", R.drawable.ui_panel, Booth.phase != Phase.STOPPING, host::restoreOverlay)
+        } else {
+            item("字幕预览", R.drawable.ui_cc, true, host::previewCaptions)
+        }
         item("翻译服务设置", R.drawable.ui_settings, !Booth.active, host::openSettings)
         item("检测系统音频", R.drawable.ui_audio, !Booth.active, host::checkAudio)
         updateRow = item("版本与更新", R.drawable.ui_arrow, true, host::openUpdates).apply {

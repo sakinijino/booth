@@ -3,9 +3,7 @@ package com.sakinijino.booth
 import android.app.Application
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.provider.Settings
-import kotlin.concurrent.thread
 
 class BoothApplication : Application() {
     internal val updates by lazy { AppUpdates(this) }
@@ -16,7 +14,14 @@ class BoothApplication : Application() {
     }
 }
 
-enum class Phase { IDLE, CHECKING, CONNECTING, LIVE, RECONNECTING, STOPPING, DEMO, ERROR }
+enum class Phase { IDLE, CHECKING, CONNECTING, LIVE, RECONNECTING, PAUSED, STOPPING, ERROR }
+
+/** Main-thread commands bound to the current projection, never a new service start. */
+internal interface SessionControl {
+    fun pause()
+    fun restart()
+    fun finish()
+}
 
 interface AstListener {
     fun onStarted()
@@ -36,7 +41,7 @@ object Booth {
     private var client: AstClient? = null
     private var transcript = Transcript()
     private var detail = ""
-    private var demo: Handler? = null
+    private var control: SessionControl? = null
 
     var config = BoothConfig()
         private set
@@ -49,6 +54,8 @@ object Booth {
     var silent = false
         private set
     val active get() = phase != Phase.IDLE && phase != Phase.ERROR
+    private val streaming get() = phase == Phase.LIVE || phase == Phase.CONNECTING || phase == Phase.RECONNECTING
+    val canPause get() = streaming || phase == Phase.PAUSED
     val entries get() = transcript.entries
     val overlayVisible get() = overlay != null
     val status get() = when (phase) {
@@ -57,7 +64,7 @@ object Booth {
         Phase.CONNECTING -> "正在连接"
         Phase.LIVE -> if (silent) "没有收到声音，请播放媒体或检查应用是否允许采集。" else "翻译中"
         Phase.STOPPING -> "收尾中"
-        Phase.DEMO -> "离线演示"
+        Phase.PAUSED -> "已暂停"
         Phase.RECONNECTING, Phase.ERROR -> detail
     }
 
@@ -80,10 +87,19 @@ object Booth {
     private fun publish() = listeners.toList().forEach { it() }
 
     fun save(config: BoothConfig) {
-        require(config.volume in 0..150 && config.source != config.target)
-        store.save(this.config, config)
+        require(config.volume in 0..150 && supportedPair(config.source, config.target))
+        val previous = this.config
+        store.save(previous, config)
         this.config = config
-        setVolume(config.volume)
+        val changeStream = config.source != previous.source || config.target != previous.target ||
+            config.mode != previous.mode
+        val current = control
+        if (streaming && changeStream && current != null) {
+            // The AST request fixes both languages and output mode for one connection.
+            current.restart()
+            return
+        }
+        if (config.volume != previous.volume) setVolume(config.volume)
         if (phase == Phase.ERROR && config.ready) phase = Phase.IDLE
         publish()
     }
@@ -104,8 +120,16 @@ object Booth {
         } else {
             hideOverlay()
         }
-        app.getSharedPreferences("caption_panel", 0).edit().putBoolean("enabled", visible).apply()
         publish()
+        return true
+    }
+
+    fun previewOverlay() = !active && !overlayVisible && showOverlay(true)
+
+    fun restoreOverlay(): Boolean {
+        if (!active) return false
+        val panel = overlay ?: return showOverlay(true)
+        panel.restore()
         return true
     }
 
@@ -115,18 +139,19 @@ object Booth {
         panel?.hide()
     }
 
-    private fun begin(next: Phase) {
+    private fun begin(next: Phase, control: SessionControl?) {
         check(!active)
+        hideOverlay()
+        this.control = control
         if (next != Phase.CHECKING) transcript = Transcript()
         heardAudio = false
         captureResult = null
         phase = next
         silent = false
-        if (app.getSharedPreferences("caption_panel", 0).getBoolean("enabled", true)) showOverlay(true)
-        publish()
+        if (!showOverlay(true)) publish()
     }
 
-    fun beginCheck() = begin(Phase.CHECKING)
+    internal fun beginCheck(control: SessionControl? = null) = begin(Phase.CHECKING, control)
 
     fun detectedPlayback() {
         if (phase == Phase.CHECKING && !heardAudio) {
@@ -135,32 +160,38 @@ object Booth {
         }
     }
 
-    fun startDemo() {
-        if (active) return
-        val timer = Handler(Looper.getMainLooper())
-        demo = timer
-        begin(Phase.DEMO)
-        thread(name = "Booth demo") {
-            val events = runCatching {
-                app.assets.open("harvard_en_zh_s2s.jsonl").bufferedReader().useLines { readDemo(it) }
-            }.getOrNull()
-            timer.post {
-                if (timer !== demo) return@post
-                if (events.isNullOrEmpty()) return@post end("无法加载离线字幕样本。")
-                val start = SystemClock.uptimeMillis() - events.first().time
-                for (event in events) {
-                    timer.postAtTime({
-                        transcript.append(event.source, event.final, event.text, event.start, event.end)
-                        publish()
-                    }, start + event.time)
-                }
-                timer.postAtTime({ end(null) }, start + events.last().time + 1800)
-            }
-        }
+    fun togglePause() {
+        if (phase == Phase.PAUSED) control?.restart()
+        else if (streaming) control?.pause()
     }
 
-    fun beginLive(onEnd: (String?) -> Unit): AstClient {
-        begin(Phase.CONNECTING)
+    internal fun paused() {
+        disconnect()
+        phase = Phase.PAUSED
+        silent = false
+        publish()
+    }
+
+    internal fun beginLive(control: SessionControl? = null, onEnd: (String?) -> Unit): AstClient {
+        begin(Phase.CONNECTING, control)
+        return newStream(onEnd)
+    }
+
+    internal fun restartLive(onEnd: (String?) -> Unit): AstClient {
+        check(canPause)
+        disconnect()
+        transcript.reconnect()
+        phase = Phase.CONNECTING
+        silent = false
+        return newStream(onEnd).also { publish() }
+    }
+
+    private fun disconnect() {
+        client?.close()
+        client = null
+    }
+
+    private fun newStream(onEnd: (String?) -> Unit): AstClient {
         val listener = object : AstListener {
             // Late callbacks from a revoked/replaced projection cannot modify the next transcript.
             private fun post(action: () -> Unit) {
@@ -195,8 +226,7 @@ object Booth {
     }
 
     fun stop() {
-        if (phase == Phase.DEMO) end(null)
-        else if (active && phase != Phase.STOPPING) CaptureService.stop(app)
+        if (active && phase != Phase.STOPPING) control?.finish()
     }
 
     fun stopping() {
@@ -206,9 +236,8 @@ object Booth {
     }
 
     fun end(error: String?) {
-        demo?.removeCallbacksAndMessages(null)
-        demo = null
-        client = null
+        control = null
+        disconnect()
         hideOverlay()
         if (phase == Phase.CHECKING && error == null) {
             captureResult = if (heardAudio) "检测成功，Booth 收到了播放音频。"

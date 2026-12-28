@@ -4,36 +4,24 @@ import android.app.AppOpsManager
 import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.res.Configuration
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Point
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.provider.Settings
-import android.text.SpannableStringBuilder
-import android.text.Spanned
-import android.text.TextUtils
-import android.text.style.ForegroundColorSpan
-import android.text.style.RelativeSizeSpan
 import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** The panel has its own display context so it can outlive a rotated or backgrounded activity. */
-class CaptionOverlay(context: Context) : ComponentCallbacks {
+/** A single, non-focusable window. Neither the ball nor a language picker steals player focus. */
+internal class CaptionOverlay(context: Context) : ComponentCallbacks {
     private val app = context.applicationContext
     private val ui = if (Build.VERSION.SDK_INT >= 30) {
         val display = app.getSystemService(DisplayManager::class.java)!!.getDisplay(Display.DEFAULT_DISPLAY)
@@ -41,21 +29,16 @@ class CaptionOverlay(context: Context) : ComponentCallbacks {
     } else app
     private val manager = ui.getSystemService(WindowManager::class.java)!!
     private val ops = app.getSystemService(AppOpsManager::class.java)!!
-    private val accent = Color.rgb(133, 230, 201)
-    private val secondary = Color.rgb(190, 212, 206)
-    private val medium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     private val prefs = app.getSharedPreferences("caption_panel", Context.MODE_PRIVATE)
-    private val sizes = floatArrayOf(17f, 20f, 24f, 28f)
-    private var size = prefs.getInt("size", 1).coerceIn(sizes.indices)
-    private var horizontal = prefs.getFloat("x", 0.5f)
-    private var vertical = prefs.getFloat("y", 0.73f)
     private var unsubscribe: (() -> Unit)? = null
     private var visible = false
-    private var following = true
     private var bounds = Point()
-    private var bodyHeight = 0
+    private val panel = CaptionPanel(ui, ::close, { if (visible) resize() })
+    private val position = Location("x", "y", .5f, .76f)
+    private val dock = Location("ballX", "ballY", 1f, .65f)
+    private val location get() = if (panel.minimized) dock else position
     private val params = LayoutParams(
-        LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WRAP, WRAP, LayoutParams.TYPE_APPLICATION_OVERLAY,
         LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCH_MODAL,
         PixelFormat.TRANSLUCENT
     ).apply {
@@ -66,102 +49,35 @@ class CaptionOverlay(context: Context) : ComponentCallbacks {
             fitInsetsTypes = WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
         }
     }
-
-    private val root = LinearLayout(ui)
-    private val status = TextView(ui)
-    private val captions = TextView(ui)
-    private val latest = button("回到最新", "回到最新字幕") { follow() }
-    private val body = object : ScrollView(ui) {
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val limit = minOf(bodyHeight, MeasureSpec.getSize(heightMeasureSpec))
-            super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST))
-        }
-    }
     private val permissionWatcher = AppOpsManager.OnOpChangedListener { _, _ ->
-        root.post {
-            if (visible && !Settings.canDrawOverlays(app)) Booth.showOverlay(false)
-        }
+        panel.post { if (visible && !Settings.canDrawOverlays(app)) close() }
     }
 
     init {
-        root.apply {
-            orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-            background = GradientDrawable().apply {
-                setColor(0xF2112522.toInt())
-                setStroke(dp(1), 0x449AE9D4)
-                cornerRadius = dp(18).toFloat()
-            }
-            setPadding(dp(7), dp(1), dp(7), dp(13))
-            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> position() }
-        }
-
-        val header = LinearLayout(ui).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setOnTouchListener(drag)
-        }
-        header.addView(waveform(), dp(36), dp(40))
-        status.apply {
-            setTextColor(accent)
-            textSize = 12f
-            typeface = medium
-            isSingleLine = true
-            ellipsize = TextUtils.TruncateAt.END
-            gravity = Gravity.CENTER_VERTICAL
-            contentDescription = "拖动标题栏移动浮动字幕"
-        }
-        header.addView(status, LinearLayout.LayoutParams(0, dp(44), 1f))
-        latest.visibility = View.GONE
-        latest.setTextColor(accent)
-        latest.textSize = 12f
-        header.addView(latest, dp(74), dp(44))
-        header.addView(button("Aa", "切换字幕字号") {
-            size = (size + 1) % sizes.size
-            prefs.edit().putInt("size", size).apply()
-            captions.textSize = sizes[size]
-            if (following) follow()
-        }, dp(44), dp(44))
-        header.addView(button("×", "关闭浮动字幕") { Booth.showOverlay(false) }.apply {
-            textSize = 24f
-            typeface = Typeface.DEFAULT
-        }, dp(44), dp(44))
-        root.addView(header, LayoutParams.MATCH_PARENT, dp(44))
-
-        captions.apply {
-            textSize = sizes[size]
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            setLineSpacing(dp(2).toFloat(), 1.1f)
-            setPadding(dp(10), 0, dp(10), dp(2))
-            includeFontPadding = false
-            textDirection = View.TEXT_DIRECTION_FIRST_STRONG
-        }
-        body.addView(captions, LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-        body.setOnScrollChangeListener { _, _, y, _, oldY ->
-            if (captions.height - y - body.height <= dp(12)) {
-                following = true
-            } else if (oldY > y) {
-                following = false
-            }
-            latest.visibility = if (following) View.GONE else View.VISIBLE
-        }
-        root.addView(body, LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        panel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> move() }
+        panel.dragHandles.forEach { it.setOnTouchListener(Drag()) }
     }
 
     fun show() {
         if (visible) return
-        check(Settings.canDrawOverlays(app)) { "请允许 Booth 显示在其他应用上层。" }
+        check(Settings.canDrawOverlays(app))
         resize()
-        manager.addView(root, params)
+        manager.addView(panel, params)
         visible = true
         try {
             app.registerComponentCallbacks(this)
             ops.startWatchingMode(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, app.packageName, permissionWatcher)
-            unsubscribe = Booth.listen(::render)
+            unsubscribe = Booth.listen(panel::render)
         } catch (e: Exception) {
             hide()
             throw e
         }
+    }
+
+    private fun close() { Booth.showOverlay(false) }
+
+    fun restore() {
+        if (visible) panel.showCaptions()
     }
 
     fun hide() {
@@ -171,86 +87,11 @@ class CaptionOverlay(context: Context) : ComponentCallbacks {
         unsubscribe = null
         app.unregisterComponentCallbacks(this)
         runCatching { ops.stopWatchingMode(permissionWatcher) }
-        runCatching { manager.removeViewImmediate(root) }
+        runCatching { manager.removeViewImmediate(panel) }
     }
-
-    private fun render() {
-        if (!visible) return
-        status.text = when {
-            Booth.phase == Phase.DEMO -> "Booth · 离线演示"
-            Booth.phase == Phase.LIVE && Booth.silent -> "Booth · 未检测到声音"
-            Booth.phase == Phase.LIVE -> "Booth · 实时翻译"
-            else -> Booth.status
-        }
-        val bilingual = Booth.config.showSource
-        if (Booth.phase == Phase.CHECKING) {
-            status.text = "Booth · 本机检测"
-            captions.text = if (Booth.heardAudio) "已检测到播放音频" else "请在目标应用播放音频…"
-            return
-        }
-        val entries = Booth.entries.takeLast(30)
-        val text = SpannableStringBuilder()
-        fun line(value: String, color: Int, scale: Float) {
-            if (value.isBlank()) return
-            if (text.isNotEmpty()) text.append('\n')
-            val start = text.length
-            text.append(value.trim())
-            text.setSpan(ForegroundColorSpan(color), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            text.setSpan(RelativeSizeSpan(scale), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
-        val last = entries.indexOfLast { it.translation.isNotBlank() }
-        entries.forEachIndexed { index, entry ->
-            if (bilingual) line(entry.source, if (index < last) 0xAABED4CE.toInt() else secondary, 0.75f)
-            line(entry.translation, if (index == last) Color.WHITE else secondary, 1f)
-        }
-        if (text.isEmpty()) {
-            line(if (Booth.silent) "请播放支持音频采集的内容" else "等待字幕…", secondary, 0.8f)
-        }
-        if (text != captions.text) {
-            captions.text = text
-            if (following) follow()
-        }
-    }
-
-    private fun follow() {
-        following = true
-        latest.visibility = View.GONE
-        body.post { if (visible && following) body.scrollTo(0, captions.height) }
-    }
-
-    private fun button(label: String, description: String, click: () -> Unit) = TextView(ui).apply {
-        text = label
-        contentDescription = description
-        textSize = 16f
-        typeface = medium
-        gravity = Gravity.CENTER
-        setTextColor(secondary)
-        background = RippleDrawable(
-            android.content.res.ColorStateList.valueOf(0x33FFFFFF), null,
-            GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(20).toFloat() }
-        )
-        setOnClickListener { click() }
-    }
-
-    private fun waveform() = object : View(ui) {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = accent
-            strokeWidth = dp(2).toFloat()
-            strokeCap = Paint.Cap.ROUND
-        }
-        private val bars = intArrayOf(2, 5, 8, 4, 2)
-        override fun onDraw(canvas: Canvas) {
-            bars.forEachIndexed { i, value ->
-                val x = width / 2f + (i - 2) * dp(4)
-                canvas.drawLine(x, height / 2f - dp(value), x, height / 2f + dp(value), paint)
-            }
-        }
-    }
-
-    private fun dp(value: Int) = (value * ui.resources.displayMetrics.density).roundToInt()
 
     override fun onConfigurationChanged(newConfig: Configuration) {
-        root.post { if (visible) resize() }
+        panel.post { if (visible) resize() }
     }
 
     @Suppress("OVERRIDE_DEPRECATION")
@@ -265,47 +106,83 @@ class CaptionOverlay(context: Context) : ComponentCallbacks {
         } else {
             Point().also { manager.defaultDisplay.getSize(it) }
         }
-        params.width = minOf(dp(600), bounds.x - dp(24)).coerceAtLeast(1)
-        bodyHeight = minOf(dp(162), bounds.y / 3)
-        body.requestLayout()
-        position(force = true)
+        panel.fitDisplay(bounds.y)
+        params.width = when {
+            panel.minimized -> ui.dip(50)
+            panel.expanded -> minOf(ui.dip(396), bounds.x - ui.dip(20))
+            else -> minOf(ui.dip(620), bounds.x - ui.dip(20))
+        }.coerceAtLeast(1)
+        params.height = if (panel.minimized) params.width else WRAP
+        move(force = true)
     }
 
-    private fun position(force: Boolean = false) {
-        val x = (horizontal * (bounds.x - params.width).coerceAtLeast(0)).roundToInt()
-        val y = (vertical * (bounds.y - root.height).coerceAtLeast(0)).roundToInt()
+    private val rangeX get() = (bounds.x - params.width).coerceAtLeast(1)
+    private val rangeY get() = (bounds.y - panel.height).coerceAtLeast(1)
+
+    private fun move(force: Boolean = false) {
+        val x = (location.x * rangeX).roundToInt()
+        val y = (location.y * rangeY).roundToInt()
         if (!force && params.x == x && params.y == y) return
         params.x = x
         params.y = y
         if (visible) {
             try {
-                manager.updateViewLayout(root, params)
+                manager.updateViewLayout(panel, params)
             } catch (_: RuntimeException) {
-                root.post { if (visible) Booth.showOverlay(false) }
+                panel.post { if (visible) close() }
             }
         }
     }
 
-    private val drag get() = object : View.OnTouchListener {
-        private var offsetX = 0f
-        private var offsetY = 0f
+    private inner class Location(private val keyX: String, private val keyY: String, x: Float, y: Float) {
+        var x = prefs.getFloat(keyX, x).coerceIn(0f, 1f)
+        var y = prefs.getFloat(keyY, y).coerceIn(0f, 1f)
+        fun save() = prefs.edit().putFloat(keyX, x).putFloat(keyY, y).apply()
+    }
+
+    // Let Android handle taps, long presses and accessibility. Only take over after the drag threshold.
+    private inner class Drag : View.OnTouchListener {
+        private val slop = ViewConfiguration.get(ui).scaledTouchSlop
+        private var downX = 0f
+        private var downY = 0f
+        private var startX = 0
+        private var startY = 0
+        private var dragging = false
+
         override fun onTouch(view: View, event: MotionEvent): Boolean {
+            if (panel.allowScroll(view)) return false
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    offsetX = event.rawX - params.x
-                    offsetY = event.rawY - params.y
+                    dragging = false
+                    downX = event.rawX
+                    downY = event.rawY
+                    startX = params.x
+                    startY = params.y
+                    view.parent.requestDisallowInterceptTouchEvent(true)
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    horizontal = ((event.rawX - offsetX) / (bounds.x - params.width).coerceAtLeast(1)).coerceIn(0f, 1f)
-                    vertical = ((event.rawY - offsetY) / (bounds.y - root.height).coerceAtLeast(1)).coerceIn(0f, 1f)
-                    position()
+                    val dx = event.rawX - downX
+                    val dy = event.rawY - downY
+                    if (!dragging && (abs(dx) > slop || abs(dy) > slop)) {
+                        dragging = true
+                        val cancel = MotionEvent.obtain(event)
+                        cancel.action = MotionEvent.ACTION_CANCEL
+                        view.onTouchEvent(cancel)
+                        cancel.recycle()
+                    }
+                    if (dragging) {
+                        location.x = ((startX + dx) / rangeX).coerceIn(0f, 1f)
+                        location.y = ((startY + dy) / rangeY).coerceIn(0f, 1f)
+                        move()
+                    }
                 }
-                MotionEvent.ACTION_UP -> {
-                    prefs.edit().putFloat("x", horizontal).putFloat("y", vertical).apply()
-                    view.performClick()
+                MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_UP -> if (dragging) {
+                    if (panel.minimized) dock.x = if (dock.x < .5f) 0f else 1f
+                    location.save()
+                    move()
                 }
             }
-            return true
+            return dragging
         }
     }
 }

@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.os.Bundle
 import android.view.Gravity
 import android.widget.Button
@@ -15,6 +17,7 @@ import android.widget.TextView
 
 class MainActivity : Activity() {
     private var player: MediaPlayer? = null
+    private var session: MediaSession? = null
     private lateinit var elapsed: TextView
     private lateinit var toggle: Button
     private val tick = object : Runnable {
@@ -49,7 +52,7 @@ class MainActivity : Activity() {
             minWidth = gap * 8
             backgroundTintList = ColorStateList.valueOf(Color.rgb(0, 100, 94))
             setTextColor(Color.WHITE)
-            setOnClickListener { togglePlayback() }
+            setOnClickListener { setPlaying(player?.isPlaying != true) }
             content.addView(this)
         }
         label("循环播放，离开页面后停止", 14f).setPadding(0, gap, 0, 0)
@@ -59,21 +62,38 @@ class MainActivity : Activity() {
         })
     }
 
-    private fun togglePlayback() {
-        val current = player ?: createPlayer()?.also { player = it }
+    private fun setPlaying(play: Boolean) {
+        if (play == (player?.isPlaying ?: false)) return
+        val current = player ?: createPlayer()?.also { created ->
+            player = created
+            // Only a manual start creates a media session. Leaving the fixture tears it down.
+            session = MediaSession(this, "Booth audio fixture").apply {
+                setCallback(object : MediaSession.Callback() {
+                    override fun onPlay() { if (player === created) setPlaying(true) }
+                    override fun onPause() { if (player === created) setPlaying(false) }
+                })
+                isActive = true
+            }
+        }
         if (current == null) {
             elapsed.text = "加载失败"
-        } else if (current.isPlaying) {
+            return
+        }
+        if (!play) {
             current.pause()
             elapsed.removeCallbacks(tick)
-            toggle.keepScreenOn = false
             toggle.text = "继续播放"
         } else {
             current.start()
             tick.run()
-            toggle.keepScreenOn = true
             toggle.text = "暂停"
         }
+        toggle.keepScreenOn = play
+        session?.setPlaybackState(PlaybackState.Builder()
+            .setActions(PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY)
+            .setState(if (play) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
+                current.currentPosition.toLong(), if (play) 1f else 0f)
+            .build())
     }
 
     private fun createPlayer(): MediaPlayer? {
@@ -93,6 +113,9 @@ class MainActivity : Activity() {
     }
 
     private fun releasePlayer() {
+        session?.setCallback(null)
+        session?.release()
+        session = null
         elapsed.removeCallbacks(tick)
         player?.release()
         player = null

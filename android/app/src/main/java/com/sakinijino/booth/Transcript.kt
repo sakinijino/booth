@@ -78,18 +78,3 @@ internal class Transcript {
     private fun stamp(ms: Long) = String.format(Locale.ROOT, "%02d:%02d:%02d,%03d",
         ms / 3600000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000)
 }
-
-internal data class DemoEvent(
-    val time: Long, val source: Boolean, val final: Boolean, val text: String, val start: Int, val end: Int,
-)
-
-internal fun readDemo(lines: Sequence<String>): List<DemoEvent> = lines.mapNotNull { line ->
-    val event = JSONObject(line)
-    val name = event.getString("name")
-    when (name) {
-        "SourceSubtitleResponse", "SourceSubtitleEnd", "TranslationSubtitleResponse", "TranslationSubtitleEnd" ->
-            DemoEvent(event.getLong("t_ms"), name.startsWith("Source"), name.endsWith("End"),
-                event.getString("text"), event.optInt("start_ms"), event.optInt("end_ms"))
-        else -> null
-    }
-}.toList()

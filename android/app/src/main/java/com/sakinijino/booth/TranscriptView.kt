@@ -21,14 +21,12 @@ import java.util.Locale
 
 internal class TranscriptView(private val host: MainActivity) : LinearLayout(host) {
     private val ink = host.ink
-    private val heading = host.label("实时字幕", 16, bold = true)
+    private val heading = host.label("字幕缓存", 16, bold = true)
     private val count = host.label("", 12, ink.secondary)
     private val export = Action(host, "导出", R.drawable.ui_download, 13, onClick = host::export)
     private val more = Action(host, "", R.drawable.ui_more) { options() }
     private val prompt = host.label("", 20, bold = true)
     private val message = host.label("", 14, ink.secondary)
-    private val demo = Action(host, "体验离线字幕", R.drawable.ui_play, onClick = host::demo)
-    private val privacy = host.label("无需密钥 · 不采集声音", 12, ink.secondary)
     private val empty = ScrollView(host)
     private val rows = CaptionAdapter(host)
     private val list = ListView(host)
@@ -41,9 +39,12 @@ internal class TranscriptView(private val host: MainActivity) : LinearLayout(hos
         card(ink)
         put(host.row().apply {
             setPadding(host.dip(18), 0, host.dip(5), 0)
-            put(heading, WRAP)
-            count.paddingDp(8, 0)
-            put(count, 0, WRAP, 1f)
+            put(host.row().apply {
+                put(heading, WRAP)
+                count.isSingleLine = true
+                count.paddingDp(8, 0)
+                put(count, 0, WRAP, 1f)
+            }, 0, WRAP, 1f)
             put(export, 72, 44)
             more.contentDescription = "字幕选项"
             put(more, 44, 44)
@@ -94,31 +95,23 @@ internal class TranscriptView(private val host: MainActivity) : LinearLayout(hos
             setLineSpacing(0f, 1.3f)
         }
         put(message, top = 9)
-        demo.style(ink.teal, ink.surface, 13, true)
-        put(demo, 176, 48, top = 22)
-        privacy.gravity = Gravity.CENTER
-        put(privacy, top = 10)
     }
 
     private fun options() {
-        val c = Booth.config
+        host.dismissPreview()
         val menu = PopupMenu(host, more)
         menu.menu.apply {
+            val c = Booth.config
             add(0, 1, 0, "显示原文").setCheckable(true).isChecked = c.showSource
             add(0, 2, 1, "自动滚动").setCheckable(true).isChecked = c.autoScroll
-            if (!Booth.active) {
-                add(0, 5, 2, "检测系统音频")
-                add(0, 3, 3, "体验离线字幕")
-                if (rows.count > 0) add(0, 4, 3, "清空记录")
-            }
+            if (!Booth.active && rows.count > 0) add(0, 3, 2, "清空记录")
         }
         menu.setOnMenuItemClickListener {
+            val c = Booth.config
             when (it.itemId) {
                 1 -> host.save(c.copy(showSource = !c.showSource))
                 2 -> if (host.save(c.copy(autoScroll = !c.autoScroll)) && !c.autoScroll) bottom()
-                3 -> host.demo()
-                4 -> host.clearHistory()
-                5 -> host.checkAudio()
+                3 -> host.clearHistory()
             }
             true
         }
@@ -133,9 +126,6 @@ internal class TranscriptView(private val host: MainActivity) : LinearLayout(hos
 
     fun refresh() {
         val n = Booth.entries.size
-        val active = Booth.active
-        val ready = Booth.config.ready
-        heading.text = if (host.demoHistory && n > 0) "示例字幕" else "实时字幕"
         count.text = if (n > 0) "$n 句" else ""
         export.available(n > 0)
         empty.visible(n == 0)
@@ -143,20 +133,18 @@ internal class TranscriptView(private val host: MainActivity) : LinearLayout(hos
         if (n == 0) {
             following = true
             latest.visible(false)
-            prompt.text = when {
-                Booth.phase == Phase.CHECKING -> Booth.status
-                active -> "正在等待声音"
-                ready -> "准备好开始同传了"
-                else -> "听懂正在播放的内容"
+            prompt.text = when (Booth.phase) {
+                Phase.CHECKING -> Booth.status
+                Phase.PAUSED -> "翻译已暂停"
+                Phase.LIVE -> "等待字幕"
+                else -> "还没有字幕"
             }
             message.text = when {
-                Booth.phase == Phase.CHECKING -> "检测最长 30 秒，期间不保存、不上传音频。"
-                active -> "播放一段视频或音频，字幕会显示在这里。"
-                ready -> "播放视频或音频，点击「开始翻译」即可。"
-                else -> "配置火山引擎 AST 服务，即可实时翻译其他应用播放的声音。"
+                Booth.phase == Phase.CHECKING -> "检测期间不保存、不上传音频。"
+                Booth.phase == Phase.PAUSED -> "继续翻译后，字幕会显示在这里。"
+                Booth.active -> "播放视频或音频，字幕会显示在这里。"
+                else -> "在这里回看、复制或导出本次翻译的字幕。"
             }
-            demo.visible(!active)
-            privacy.visible(!active)
         }
         rows.update(n)
         if (n > 0 && following && !dragging && Booth.config.autoScroll) bottom()

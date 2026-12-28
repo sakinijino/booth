@@ -82,7 +82,7 @@ class AstClient(
     private var started = false
 
     fun start() = worker.execute {
-        if (started || worker.isShutdown) return@execute
+        if (started || stopRequested || worker.isShutdown) return@execute
         started = true
         when {
             !config.ready -> complete("请先填写完整的 API 凭据和资源 ID")
@@ -138,10 +138,13 @@ class AstClient(
     /** Forced teardown, including a pending handshake, retry timer or playback. */
     fun close() {
         stopRequested = true
+        // Don't wait for queued network events to finish before silencing translated speech.
+        player?.close()
         worker.execute { complete(notify = false) }
     }
 
     private fun connect() {
+        if (stopRequested) return
         logId = null
         sessionId = UUID.randomUUID().toString()
         try {

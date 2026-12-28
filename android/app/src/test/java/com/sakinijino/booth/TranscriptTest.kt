@@ -1,6 +1,7 @@
 package com.sakinijino.booth
 
 import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
@@ -9,7 +10,14 @@ class TranscriptTest {
     @Test fun replaysAllTenPairsFromSharedFixture() {
         val transcript = Transcript()
         File("../../testdata/replay/harvard_en_zh_s2s.jsonl").useLines { lines ->
-            for (e in readDemo(lines)) transcript.append(e.source, e.final, e.text, e.start, e.end)
+            for (line in lines) {
+                val event = JSONObject(line)
+                val name = event.getString("name")
+                if (name !in setOf("SourceSubtitleResponse", "SourceSubtitleEnd",
+                        "TranslationSubtitleResponse", "TranslationSubtitleEnd")) continue
+                transcript.append(name.startsWith("Source"), name.endsWith("End"), event.getString("text"),
+                    event.optInt("start_ms"), event.optInt("end_ms"))
+            }
         }
         assertEquals(10, transcript.entries.size)
         assertTrue(transcript.entries.all { it.sourceFinal && it.translationFinal })

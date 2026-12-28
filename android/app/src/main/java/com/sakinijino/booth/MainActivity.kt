@@ -3,6 +3,7 @@ package com.sakinijino.booth
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
@@ -31,23 +32,26 @@ class MainActivity : Activity() {
     internal val ink by lazy { appearance.palette(resources.configuration.uiMode) }
     private lateinit var screen: BoothScreen
     private var unsubscribe: (() -> Unit)? = null
-    private var waitingForOverlay = false
+    private enum class OverlayRequest { START, PREVIEW, RESTORE }
+    private var waitingForOverlay: OverlayRequest? = null
+    private var controlsDialog: Dialog? = null
+    private var controlsForSession = false
+    private var prompt: AlertDialog? = null
     private var serviceSettings: ServiceSettings? = null
     private var appearanceDialog: AlertDialog? = null
     private val updates get() = (application as BoothApplication).updates
     private var updateDialog: UpdateDialog? = null
     private var unsubscribeUpdates: (() -> Unit)? = null
-    internal var demoHistory = false
-        private set
 
     override fun onCreate(state: Bundle?) {
         setTheme(ink.style)
         super.onCreate(state)
-        waitingForOverlay = state?.getBoolean("overlay") == true
-        demoHistory = state?.getBoolean("demo") == true
+        waitingForOverlay = state?.getString("overlayRequest")?.let { OverlayRequest.valueOf(it) }
         screen = BoothScreen(this)
         setContentView(screen)
         if (state?.getBoolean("updates") == true) openUpdates()
+        if (state?.getBoolean("controls") == true && state.getBoolean("session") == Booth.active &&
+            !Booth.overlayVisible) openControls()
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false)
             val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
@@ -68,9 +72,10 @@ class MainActivity : Activity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        outState.putBoolean("overlay", waitingForOverlay)
-        outState.putBoolean("demo", demoHistory)
+        outState.putString("overlayRequest", waitingForOverlay?.name)
         outState.putBoolean("updates", updateDialog != null)
+        outState.putBoolean("controls", controlsDialog?.isShowing == true)
+        outState.putBoolean("session", controlsForSession)
         super.onSaveInstanceState(outState)
     }
 
@@ -83,8 +88,10 @@ class MainActivity : Activity() {
         updates.checkIfDue()
         var wasActive = Booth.active
         unsubscribe = Booth.listen {
-            if (Booth.phase == Phase.DEMO) demoHistory = true
-            if (Booth.phase == Phase.LIVE || Booth.entries.isEmpty() && !Booth.active) demoHistory = false
+            if (controlsForSession != Booth.active && controlsDialog != null) {
+                controlsDialog?.dismiss()
+                controlsDialog = null
+            }
             screen.render()
             if (wasActive != Booth.active) {
                 wasActive = Booth.active
@@ -95,10 +102,10 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (waitingForOverlay) {
-            waitingForOverlay = false
-            if (Settings.canDrawOverlays(this)) displayOverlay()
-            else notifyUser("未开启悬浮窗，仍可在 Booth 内查看字幕")
+        screen.refreshNotificationAccess()
+        waitingForOverlay?.let { request ->
+            waitingForOverlay = null
+            completeOverlayRequest(request)
         }
     }
 
@@ -110,28 +117,54 @@ class MainActivity : Activity() {
         super.onStop()
     }
 
-    internal fun toggleOverlay() {
-        when {
-            Booth.overlayVisible -> Booth.showOverlay(false)
-            Settings.canDrawOverlays(this) -> displayOverlay()
-            else -> AlertDialog.Builder(this)
-                .setTitle("开启浮动字幕")
-                .setMessage("允许 Booth 显示在其他应用上层，就能边看视频边读字幕。请在系统设置中找到 Booth 并开启权限，然后返回这里。")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("前往设置") { _, _ ->
-                    waitingForOverlay = true
-                    try {
-                        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-                    } catch (_: Exception) {
-                        waitingForOverlay = false
-                        notifyUser("请在系统设置中允许 Booth 显示在其他应用上层")
-                    }
-                }.show()
-        }
+    internal fun dismissPreview() {
+        if (!Booth.active && Booth.overlayVisible) Booth.showOverlay(false)
     }
 
-    private fun displayOverlay() {
-        if (!Booth.showOverlay(true)) notifyUser("无法显示浮动字幕，请检查悬浮窗权限")
+    internal fun previewCaptions() = requestOverlay(OverlayRequest.PREVIEW)
+
+    internal fun restoreOverlay() = requestOverlay(OverlayRequest.RESTORE)
+
+    internal fun openNotificationSettings() {
+        runCatching {
+            startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+        }.onFailure { notifyUser("请在系统设置中开启 Booth 的通知权限") }
+    }
+
+    internal fun openControls() {
+        if (controlsDialog?.isShowing == true || Booth.phase == Phase.STOPPING || Booth.phase == Phase.CHECKING) return
+        controlsForSession = Booth.active
+        controlsDialog = showInAppControls(this)
+    }
+
+    private fun requestOverlay(request: OverlayRequest) {
+        if (Settings.canDrawOverlays(this)) return completeOverlayRequest(request)
+        prompt = AlertDialog.Builder(this)
+            .setTitle("开启悬浮字幕")
+            .setMessage("允许 Booth 显示在其他应用上层，就能边看视频边调整字幕和翻译设置。请在系统设置中找到 Booth，开启权限后返回。")
+            .setNegativeButton("取消", null)
+            .setNeutralButton("仅在应用内") { _, _ -> completeOverlayRequest(request) }
+            .setPositiveButton("前往设置") { _, _ ->
+                waitingForOverlay = request
+                try {
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                } catch (_: Exception) {
+                    waitingForOverlay = null
+                    notifyUser("无法打开悬浮窗设置，仍可在 Booth 内使用")
+                    completeOverlayRequest(request)
+                }
+            }.show()
+    }
+
+    private fun completeOverlayRequest(request: OverlayRequest) {
+        when (request) {
+            OverlayRequest.START -> if (!Booth.active) explainCapture()
+            OverlayRequest.PREVIEW -> if (!Booth.active && !Booth.previewOverlay()) openControls()
+            OverlayRequest.RESTORE -> if (Booth.active && Booth.phase != Phase.STOPPING) {
+                if (!Booth.restoreOverlay()) openControls()
+            }
+        }
     }
 
     internal fun save(config: BoothConfig): Boolean {
@@ -175,6 +208,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        prompt?.dismiss()
+        controlsDialog?.dismiss()
         appearanceDialog?.dismiss()
         updateDialog?.dismiss()
         serviceSettings?.dismiss()
@@ -182,28 +217,17 @@ class MainActivity : Activity() {
     }
 
     internal fun primaryAction() {
+        dismissPreview()
         when {
             Booth.active -> Booth.stop()
             !Booth.config.ready -> openSettings()
-            else -> confirmReplacement { explainCapture() }
+            else -> requestOverlay(OverlayRequest.START)
         }
     }
 
-    private fun confirmReplacement(continueAction: () -> Unit) {
-        if (Booth.active) return
-        if (Booth.entries.isEmpty() || demoHistory) continueAction()
-        else AlertDialog.Builder(this)
-            .setTitle("开始新的会话？")
-            .setMessage("当前字幕将被清空。如果需要保留，请先导出。")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("继续") { _, _ -> continueAction() }.show()
-    }
-
-    internal fun demo() = confirmReplacement { Booth.startDemo() }
-
     internal fun clearHistory() {
         if (Booth.active) return
-        AlertDialog.Builder(this)
+        prompt = AlertDialog.Builder(this)
             .setTitle("清空当前字幕？")
             .setMessage("清空后无法恢复。如果需要保留，请先导出。")
             .setNegativeButton("取消", null)
@@ -213,14 +237,26 @@ class MainActivity : Activity() {
     internal fun checkAudio() = explainCapture(true)
 
     private fun explainCapture(checkOnly: Boolean = false) {
-        AlertDialog.Builder(this)
+        if (Booth.active) return
+        val message = buildString {
+            if (checkOnly) {
+                append("授权后请切换到目标应用并播放一段视频。Booth 会在本机检测 30 秒，不保存、不上传。")
+            } else {
+                append("Booth 会将允许采集的应用音频发送至火山引擎，可能产生费用。请确保已获得许可。")
+            }
+            append("\n\nAndroid 会请求麦克风和屏幕共享权限。Booth 只采集播放音频，不录制麦克风或画面。")
+            if (!Settings.canDrawOverlays(this@MainActivity)) {
+                append("\n\n未开启悬浮字幕，请返回 Booth 查看和控制。")
+            } else if (!checkOnly) {
+                append("\n\n切换应用后翻译会继续。可在浮窗、通知或 Booth 中停止翻译。")
+            }
+            if (!checkOnly && Booth.entries.isNotEmpty()) {
+                append("\n\n开始后将清空上次的字幕。如需保留，请先导出。")
+            }
+        }
+        prompt = AlertDialog.Builder(this)
             .setTitle(if (checkOnly) "检测系统音频" else "翻译设备正在播放的声音")
-            .setMessage(
-                if (checkOnly) "授权后请切换到目标应用并播放一段视频。Booth 会在本机检测 30 秒。可通过浮动字幕查看结果，或返回此处查看。\n\n只检测播放音频，不采集麦克风或画面，不保存、不上传。"
-                else "Booth 会将允许采集的应用音频发送至火山引擎，可能产生费用。请确保已获得许可。\n\n" +
-                    "Android 会请求麦克风和屏幕共享权限。Booth 只采集播放音频，不录制麦克风或画面。部分应用会限制采集。\n\n" +
-                    "切换应用后翻译会继续。可在通知或 Booth 中停止翻译。"
-            )
+            .setMessage(message)
             .setNegativeButton("取消", null)
             .setPositiveButton("继续") { _, _ ->
                 val permissions = mutableListOf(Manifest.permission.RECORD_AUDIO)
@@ -238,7 +274,7 @@ class MainActivity : Activity() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             requestProjection(code == TEST_AUDIO)
         } else {
-            AlertDialog.Builder(this)
+            prompt = AlertDialog.Builder(this)
                 .setTitle("需要录音权限")
                 .setMessage("Android 要求授予麦克风权限，才能采集应用播放的音频。授权后请重新开始翻译。")
                 .setNegativeButton("取消", null)
@@ -277,6 +313,7 @@ class MainActivity : Activity() {
     }
 
     internal fun export() {
+        dismissPreview()
         val options = arrayOf("复制全文", "纯文本  ·  TXT", "视频字幕  ·  SRT", "结构化数据  ·  JSON")
         AlertDialog.Builder(this)
             .setTitle(if (Booth.config.showSource) "导出双语字幕" else "仅导出译文")
