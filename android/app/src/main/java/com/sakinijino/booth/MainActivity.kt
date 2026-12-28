@@ -34,6 +34,8 @@ class MainActivity : Activity() {
     private var unsubscribe: (() -> Unit)? = null
     private enum class OverlayRequest { START, PREVIEW, RESTORE }
     private var waitingForOverlay: OverlayRequest? = null
+    private var minimizeAfterLaunch = false
+    private var resumed = false
     private var controlsDialog: Dialog? = null
     private var controlsForSession = false
     private var prompt: AlertDialog? = null
@@ -47,6 +49,7 @@ class MainActivity : Activity() {
         setTheme(ink.style)
         super.onCreate(state)
         waitingForOverlay = state?.getString("overlayRequest")?.let { OverlayRequest.valueOf(it) }
+        minimizeAfterLaunch = lastNonConfigurationInstance == true
         screen = BoothScreen(this)
         setContentView(screen)
         if (state?.getBoolean("updates") == true) openUpdates()
@@ -70,6 +73,9 @@ class MainActivity : Activity() {
             } else 0
         }
     }
+
+    // Retain the launch gesture across rotation, never across process death or a later visit.
+    override fun onRetainNonConfigurationInstance(): Any = minimizeAfterLaunch
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("overlayRequest", waitingForOverlay?.name)
@@ -97,6 +103,7 @@ class MainActivity : Activity() {
                 wasActive = Booth.active
                 updateDialog?.render()
             }
+            minimizeIfReady()
         }
     }
 
@@ -109,7 +116,34 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onPostResume() {
+        super.onPostResume()
+        resumed = true
+        minimizeIfReady()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // An explicit return via the launcher or notification wins over a delayed service start.
+        minimizeAfterLaunch = false
+    }
+
+    // The projection service can start either before or after the permission UI has gone away.
+    private fun minimizeIfReady() {
+        if (!minimizeAfterLaunch || !resumed || !Booth.active) return
+        minimizeAfterLaunch = false
+        if (!Booth.canPause || !Booth.overlayVisible || isFinishing || isDestroyed) return
+        // Only background our own task. A platform refusal must not interrupt capture.
+        runCatching { moveTaskToBack(false) }
+    }
+
+    override fun onPause() {
+        resumed = false
+        super.onPause()
+    }
+
     override fun onStop() {
+        if (!isChangingConfigurations) minimizeAfterLaunch = false
         unsubscribeUpdates?.invoke()
         unsubscribeUpdates = null
         unsubscribe?.invoke()
@@ -254,7 +288,7 @@ class MainActivity : Activity() {
             if (!Settings.canDrawOverlays(this@MainActivity)) {
                 append("\n\n未开启悬浮字幕，请返回 Booth 查看和控制。")
             } else if (!checkOnly) {
-                append("\n\n切换应用后翻译会继续。可在浮窗、通知或 Booth 中停止翻译。")
+                append("\n\n浮窗显示后，Booth 会退到后台。可在浮窗、通知或 Booth 中结束翻译。")
             }
             if (!checkOnly && Booth.entries.isNotEmpty()) {
                 append("\n\n开始采集音频时会清空上次的字幕。如需保留，请先导出。")
@@ -307,12 +341,14 @@ class MainActivity : Activity() {
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
         super.onActivityResult(code, result, data)
         if ((code != PROJECTION && code != TEST_PROJECTION) || Booth.active) return
+        minimizeAfterLaunch = false
         if (result != RESULT_OK || data == null) {
             notifyUser("未授权屏幕共享，未开始翻译")
             return
         }
         try {
             CaptureService.start(this, result, data, code == TEST_PROJECTION)
+            minimizeAfterLaunch = code == PROJECTION
         } catch (_: Exception) {
             notifyUser("无法启动音频采集，请重试")
         }

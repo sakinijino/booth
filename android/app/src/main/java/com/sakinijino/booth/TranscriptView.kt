@@ -6,7 +6,6 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.graphics.Typeface
-import android.graphics.drawable.ColorDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -25,8 +24,7 @@ internal class TranscriptView(private val host: MainActivity) : LinearLayout(hos
     private val count = host.label("", 12, ink.secondary)
     private val export = Action(host, "导出", R.drawable.ui_download, 13, onClick = host::export)
     private val more = Action(host, "", R.drawable.ui_more) { options() }
-    private val prompt = host.label("", 20, bold = true)
-    private val message = host.label("", 14, ink.secondary)
+    private val prompt = host.label("", 17, bold = true)
     private val empty = ScrollView(host)
     private val rows = CaptionAdapter(host)
     private val list = ListView(host)
@@ -40,22 +38,23 @@ internal class TranscriptView(private val host: MainActivity) : LinearLayout(hos
         put(host.row().apply {
             setPadding(host.dip(18), 0, host.dip(5), 0)
             put(host.row().apply {
+                heading.fitSingleLine(13)
                 put(heading, WRAP)
-                count.isSingleLine = true
+                count.fitSingleLine(11)
                 count.paddingDp(8, 0)
                 put(count, 0, WRAP, 1f)
             }, 0, WRAP, 1f)
-            put(export, 72, 44)
+            export.fitCaption()
+            put(export, 72, 48)
             more.contentDescription = "字幕选项"
-            put(more, 44, 44)
-        }, MATCH, 55)
+            put(more, 48, 48)
+        }, MATCH, 52)
         put(View(host).apply { setBackgroundColor(ink.line) }, MATCH, 1)
         empty.isFillViewport = true
         empty.addView(emptyContent())
         list.apply {
             adapter = rows
-            divider = ColorDrawable(ink.line)
-            dividerHeight = host.dip(1)
+            divider = null
             paddingDp(16, 0)
             setOnScrollListener(object : AbsListView.OnScrollListener {
                 override fun onScrollStateChanged(view: AbsListView, state: Int) {
@@ -86,15 +85,11 @@ internal class TranscriptView(private val host: MainActivity) : LinearLayout(hos
 
     private fun emptyContent() = host.column().apply {
         gravity = Gravity.CENTER
-        paddingDp(22, 16)
-        put(Wave(host, ink), MATCH, 70)
+        val compact = resources.configuration.screenHeightDp < 420
+        paddingDp(20, if (compact) 6 else 16)
+        put(Wave(host, ink), MATCH, if (compact) 32 else 64)
         prompt.gravity = Gravity.CENTER
-        put(prompt, top = 17)
-        message.apply {
-            gravity = Gravity.CENTER
-            setLineSpacing(0f, 1.3f)
-        }
-        put(message, top = 9)
+        put(prompt, top = if (compact) 8 else 18)
     }
 
     private fun options() {
@@ -134,16 +129,9 @@ internal class TranscriptView(private val host: MainActivity) : LinearLayout(hos
             following = true
             latest.visible(false)
             prompt.text = when (Booth.phase) {
-                Phase.CHECKING -> Booth.status
-                Phase.PAUSED -> "翻译已暂停"
-                Phase.LIVE -> "等待字幕"
+                Phase.CHECKING -> if (Booth.heardAudio) "已收到播放音频" else "请播放一段音频"
+                Phase.LIVE, Phase.CONNECTING, Phase.RECONNECTING -> "等待字幕"
                 else -> "还没有字幕"
-            }
-            message.text = when {
-                Booth.phase == Phase.CHECKING -> "检测期间不保存、不上传音频。"
-                Booth.phase == Phase.PAUSED -> "继续翻译后，字幕会显示在这里。"
-                Booth.active -> "播放视频或音频，字幕会显示在这里。"
-                else -> "在这里回看、复制或导出本次翻译的字幕。"
             }
         }
         rows.update(n)
@@ -176,10 +164,10 @@ private class CaptionRow(host: MainActivity) : LinearLayout(host) {
     private val ink = host.ink
     private val time = host.label("", 11, ink.secondary)
     private val source = host.label("", 14, ink.secondary)
-    private val translation = host.label("", 18, bold = true)
+    private val translation = host.label("", 16, bold = true)
 
     init {
-        paddingDp(0, 16)
+        paddingDp(0, 14)
         time.typeface = Typeface.MONOSPACE
         put(time, WRAP, WRAP, top = 3)
         put(context.column().apply {

@@ -22,6 +22,7 @@ internal interface SessionControl {
     fun restart(fromPlayer: Boolean = false)
     val followsPlayback: Boolean get() = false
     fun refreshPlaybackLink() {}
+    fun connectionChanged() {}
     fun finish()
 }
 
@@ -30,7 +31,8 @@ internal enum class PauseReason { READY, PLAYER, MANUAL }
 interface AstListener {
     fun onStarted()
     fun onCaption(source: Boolean, final: Boolean, text: String, startMs: Int, endMs: Int)
-    fun onReconnecting(attempt: Int, delayMs: Long)
+    /** A null delay waits for an Android route, zero means an immediate connection. */
+    fun onReconnecting(attempt: Int, delayMs: Long?, reason: String)
     fun onError(message: String)
     fun onFinished()
 }
@@ -45,6 +47,7 @@ object Booth {
     private var client: AstClient? = null
     private var transcript = Transcript()
     private var detail = ""
+    private var waitingForNetwork = false
     private var control: SessionControl? = null
 
     var config = BoothConfig()
@@ -73,8 +76,10 @@ object Booth {
         Phase.LIVE -> if (silent) "没有收到声音，请播放媒体或检查应用是否允许采集。" else "翻译中"
         Phase.STOPPING -> "收尾中"
         Phase.PAUSED -> if (waitingForPlayback) "等待播放" else "已暂停"
-        Phase.RECONNECTING, Phase.ERROR -> detail
+        Phase.RECONNECTING -> if (waitingForNetwork) "等待网络" else "正在重连"
+        Phase.ERROR -> detail
     }
+    val statusDetail get() = if (phase == Phase.RECONNECTING) detail else status
 
     internal fun init(application: Application) {
         app = application
@@ -226,18 +231,24 @@ object Booth {
             lateinit var session: AstClient
             override fun onStarted() = post {
                 if (phase == Phase.STOPPING) return@post
+                val restored = phase == Phase.RECONNECTING
                 phase = Phase.LIVE
+                if (restored) control?.connectionChanged()
                 publish()
             }
             override fun onCaption(source: Boolean, final: Boolean, text: String, startMs: Int, endMs: Int) = post {
                 transcript.append(source, final, text, startMs, endMs)
                 publish()
             }
-            override fun onReconnecting(attempt: Int, delayMs: Long) = post {
+            override fun onReconnecting(attempt: Int, delayMs: Long?, reason: String) = post {
                 if (phase == Phase.STOPPING) return@post
                 if (phase == Phase.LIVE) transcript.reconnect()
+                val changed = phase != Phase.RECONNECTING || waitingForNetwork != (delayMs == null)
+                waitingForNetwork = delayMs == null
                 phase = Phase.RECONNECTING
-                detail = "连接中断，将在 ${delayMs / 1000.0} 秒后进行第 $attempt 次重试。"
+                detail = if (delayMs == null || delayMs == 0L) reason
+                    else "$reason\n\n将在 ${delayMs / 1000.0} 秒后进行第 $attempt 次重试。"
+                if (changed) control?.connectionChanged()
                 publish()
             }
             override fun onError(message: String) = post { onEnd(message) }

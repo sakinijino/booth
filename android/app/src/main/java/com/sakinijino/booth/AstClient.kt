@@ -12,6 +12,7 @@ import okhttp3.WebSocketListener
 import okio.ByteString
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.security.cert.CertificateException
 import java.util.ArrayDeque
 import java.util.UUID
 import java.util.concurrent.ScheduledFuture
@@ -19,7 +20,7 @@ import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import javax.net.ssl.SSLException
+import javax.net.ssl.SSLPeerUnverifiedException
 
 /** One logical translation run. All socket/session state is owned by one short-lived worker. */
 class AstClient(
@@ -29,7 +30,6 @@ class AstClient(
     private val probe: Boolean = false,
 ) {
     companion object {
-        private const val MAX_RETRIES = 10
         private const val BACKLOG = 5_000 / PlaybackFrames.FRAME_MS
         private val http by lazy {
             OkHttpClient.Builder()
@@ -51,7 +51,7 @@ class AstClient(
                 override fun onError(message: String) = result(message)
                 override fun onFinished() = result(null)
                 override fun onStarted() = Unit
-                override fun onReconnecting(attempt: Int, delayMs: Long) = Unit
+                override fun onReconnecting(attempt: Int, delayMs: Long?, reason: String) = Unit
                 override fun onCaption(source: Boolean, final: Boolean, text: String, startMs: Int, endMs: Int) = Unit
             }, probe = true)
             client.start()
@@ -67,9 +67,8 @@ class AstClient(
         executeExistingDelayedTasksAfterShutdownPolicy = false
         removeOnCancelPolicy = true
     }
-    private val player = if (!probe && config.mode == "s2s") {
-        SpeechPlayer(config.volume) { worker.execute { complete("无法播放译音，请检查音频设备或切换到仅字幕模式") } }
-    } else null
+    @Volatile private var player: SpeechPlayer? = null
+    @Volatile private var volume = config.volume
     private val backlog = ArrayDeque<ByteArray>()
     private var socket: WebSocket? = null
     private var deadline: ScheduledFuture<*>? = null
@@ -77,6 +76,8 @@ class AstClient(
     private var sessionId = ""
     private var attempt = 0
     private var liveSince: Long? = null
+    private var online = true
+    @Volatile private var recovering = false
     @Volatile private var stopRequested = false
     private var finishing = false
     private var started = false
@@ -87,20 +88,41 @@ class AstClient(
         when {
             !config.ready -> complete("请先填写完整的 API 凭据和资源 ID")
             !supportedPair(config.source, config.target) -> complete("请选择两种不同的语言，其中一种须为中文或英语。")
+            !online -> lost("当前没有可用网络")
             else -> connect()
         }
     }
 
+    internal fun networkChanged(available: Boolean, switched: Boolean = false) = worker.execute {
+        if (stopRequested || worker.isShutdown || probe || finishing) return@execute
+        val wasOnline = online
+        online = available
+        if (!started) return@execute
+        // Reset backoff on a new route, even if the old socket was still handshaking.
+        if (switched) attempt = 0
+        when {
+            !available && wasOnline -> lost("网络连接已断开")
+            available && switched && socket != null -> lost("正在切换网络")
+            available && recovering && socket == null -> {
+                // Cancel a pending retry before waking so a late timer cannot create a second stream.
+                deadline?.cancel(false)
+                listener.onReconnecting(attempt, 0, "网络已恢复，正在重新连接翻译服务。")
+                connect()
+            }
+        }
+    }
+
     fun setVolume(percent: Int) {
+        volume = percent
         player?.setVolume(percent)
     }
 
     fun sendAudio(pcm: ByteArray) {
-        if (probe || stopRequested || worker.isShutdown || pcm.size != PlaybackFrames.BYTES) return
+        if (probe || stopRequested || recovering || worker.isShutdown || pcm.size != PlaybackFrames.BYTES) return
         val chunk = pcm.copyOf() // capture may immediately reuse its read buffer
         worker.execute {
-            if (!started || finishing || worker.isShutdown) return@execute
-            // Keep the opening words during both the initial handshake and retries.
+            if (!started || recovering || finishing || worker.isShutdown) return@execute
+            // Preserve opening words only on the first handshake. Never replay an outage.
             if (backlog.size >= BACKLOG) backlog.removeFirst()
             backlog.addLast(chunk)
             flushAudio()
@@ -144,7 +166,7 @@ class AstClient(
     }
 
     private fun connect() {
-        if (stopRequested) return
+        if (stopRequested || !online || socket != null) return
         logId = null
         sessionId = UUID.randomUUID().toString()
         try {
@@ -194,8 +216,10 @@ class AstClient(
             if (response != null) logId = response.header("X-Tt-Logid")
             val status = response?.code ?: 0
             when {
+                status == 408 || status == 425 || status == 429 -> lost("翻译服务暂时不可用（HTTP $status）")
                 status in 400..499 -> complete("连接被拒绝（HTTP $status），请检查 API 凭据和资源 ID")
-                t is SSLException -> complete("无法建立安全连接，请检查网络和系统时间")
+                t is SSLPeerUnverifiedException || generateSequence(t) { it.cause }.any { it is CertificateException } ->
+                    complete("无法验证安全连接，请检查网络和系统时间")
                 t is UnknownHostException -> lost("无法解析服务地址，请检查网络")
                 t is SocketTimeoutException -> lost("连接超时，请检查网络后重试")
                 else -> lost(if (status >= 500) "服务暂时不可用（HTTP $status）" else "连接中断，请检查网络")
@@ -222,7 +246,18 @@ class AstClient(
                     complete()
                     return
                 }
+                if (stopRequested) return
+                if (config.mode == "s2s") {
+                    val owner = socket
+                    player = SpeechPlayer(volume) {
+                        worker.execute {
+                            if (socket === owner) complete("无法播放译音，请检查音频设备或切换到仅字幕模式")
+                        }
+                    }
+                    player?.setVolume(volume)
+                }
                 liveSince = System.nanoTime()
+                recovering = false
                 listener.onStarted()
                 flushAudio()
             }
@@ -245,29 +280,37 @@ class AstClient(
     private fun lost(reason: String) {
         if (finishing) return drain()
         if (probe) return complete(reason)
+        if (stopRequested) return
         val since = liveSince
         if (since != null) {
-            // A quick succession of handshakes followed by disconnects still consumes the budget.
+            // Keep backing off through a succession of short-lived connections.
             if (System.nanoTime() - since >= TimeUnit.SECONDS.toNanos(20)) attempt = 0
-            player?.endSentence()
         }
-        if (++attempt > MAX_RETRIES) return complete("重连 $MAX_RETRIES 次失败，$reason")
+        recovering = true
+        backlog.clear()
+        player?.close()
+        player = null
         liveSince = null
         socket?.cancel()
         socket = null
         deadline?.cancel(false)
-        val delay = AstProtocol.retryDelayMs(attempt)
-        listener.onReconnecting(attempt, delay)
+        if (!online) {
+            attempt = 0
+            listener.onReconnecting(0, null, "等待网络恢复，届时将从当前播放位置继续。")
+            return
+        }
+        val delay = AstProtocol.retryDelayMs(++attempt)
+        listener.onReconnecting(attempt, delay, withLogId(reason))
         deadline = worker.schedule({ connect() }, delay, TimeUnit.MILLISECONDS)
     }
 
     private fun drain() {
-        if (player == null) return complete()
+        val output = player ?: return complete()
         if (!finishing) deadline = worker.schedule({ complete() }, 15, TimeUnit.SECONDS)
         finishing = true
         socket?.close(1000, null)
         socket = null
-        player.drain { worker.execute { complete() } }
+        output.drain { worker.execute { complete() } }
     }
 
     private fun complete(error: String? = null, notify: Boolean = true) {
@@ -279,8 +322,12 @@ class AstClient(
         player?.close()
         worker.shutdown()
         if (!notify) return
-        val id = logId?.takeIf { it.matches(Regex("[a-zA-Z0-9_-]{1,96}")) }
-        if (error != null) listener.onError(if (id == null) error else "$error · 日志 ID $id")
+        if (error != null) listener.onError(withLogId(error))
         else listener.onFinished()
+    }
+
+    private fun withLogId(reason: String): String {
+        val id = logId?.takeIf { it.matches(Regex("[a-zA-Z0-9_-]{1,96}")) } ?: return reason
+        return "$reason · 日志 ID $id"
     }
 }

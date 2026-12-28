@@ -9,6 +9,7 @@ import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
 import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -62,6 +63,15 @@ internal fun MainActivity.appName(size: Int = 30) = label(getString(R.string.app
     letterSpacing = -1f / 30f
     maxLines = 1
     ellipsize = TextUtils.TruncateAt.END
+}
+
+// Keep the preferred accessibility scale where it fits, reducing only short, bounded labels.
+internal fun TextView.fitSingleLine(minDp: Int) {
+    maxLines = 1
+    ellipsize = TextUtils.TruncateAt.END
+    val min = context.dip(minDp)
+    val max = textSize.roundToInt()
+    if (max > min) setAutoSizeTextTypeUniformWithConfiguration(min, max, 1, TypedValue.COMPLEX_UNIT_PX)
 }
 
 internal fun View.visible(show: Boolean) { visibility = if (show) View.VISIBLE else View.GONE }
@@ -122,6 +132,8 @@ internal class Action(
     }
 
     override fun getAccessibilityClassName(): CharSequence = "android.widget.Button"
+
+    fun fitCaption() = caption.fitSingleLine(12)
 
     fun update(title: String, icon: Int = currentIcon) {
         if (caption.text != title) caption.text = title

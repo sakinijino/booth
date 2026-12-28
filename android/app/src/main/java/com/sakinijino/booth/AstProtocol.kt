@@ -79,7 +79,9 @@ internal object AstProtocol {
 
     fun finish(id: String) = frame(id, Type.FinishSession).build().toByteArray().toByteString()
 
-    fun retryable(status: Int) = status in setOf(11301, 11303, 11305, 55000001)
+    // AST v2 reports a stalled audio upload as SessionFailed, even if the socket stayed open.
+    fun retryable(status: Int) = status in 55000000..55099999 ||
+        status in setOf(11301, 11303, 11305, 45000081)
 
     fun retryDelayMs(attempt: Int) = (500L shl (attempt - 1).coerceIn(0, 6)).coerceAtMost(30_000)
 
@@ -87,10 +89,11 @@ internal object AstProtocol {
     fun failure(status: Int): String {
         val reason = when (status) {
             11200 -> "没有访问权限，请检查 API 凭据和资源授权"
-            11100, 11500 -> "请求参数无效，请检查语言和翻译模式"
+            11100, 11500, 45000001 -> "请求参数无效，请检查语言和翻译模式"
             11302 -> "翻译额度已用完，请检查服务配额"
-            11104, 11105 -> "服务未检测到声音，请检查播放内容"
-            11301, 11303, 11305, 55000001 -> "服务繁忙，请稍后重试"
+            11104, 11105, 45000002 -> "服务未检测到声音，请检查播放内容"
+            45000081 -> "翻译服务等待音频超时"
+            11301, 11303, 11305, in 55000000..55099999 -> "翻译服务暂时不可用"
             else -> "翻译服务返回错误"
         }
         return "$reason（状态码 $status）"

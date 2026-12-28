@@ -79,8 +79,8 @@ class AstProtocolTest {
     @Test fun retriesAreBoundedAndCredentialErrorsAreFatal() {
         assertEquals(listOf(500L, 1000L, 2000L, 4000L, 8000L, 16000L, 30000L, 30000L),
             (1..8).map(AstProtocol::retryDelayMs))
-        assertTrue(listOf(11301, 11303, 11305, 55000001).all(AstProtocol::retryable))
-        assertFalse(AstProtocol.retryable(11200))
+        assertTrue(listOf(11301, 11303, 11305, 45000081, 55000001, 55000031).all(AstProtocol::retryable))
+        assertFalse(listOf(11200, 11302, 45000001, 45000151, 55100000).any(AstProtocol::retryable))
     }
 
     @Test fun realOpusPagesAreIndependentOfFragmentBoundaries() {

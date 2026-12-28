@@ -205,7 +205,7 @@ internal class CaptionPanel(
     private fun renderSettings() {
         heading.text = when {
             preview -> "字幕预览"
-            Booth.phase == Phase.RECONNECTING -> "重连中"
+            Booth.phase == Phase.RECONNECTING -> Booth.status
             Booth.silent -> "等待声音"
             else -> Booth.status
         }
@@ -232,7 +232,10 @@ internal class CaptionPanel(
             checking -> line(if (Booth.heardAudio) "已检测到播放音频" else "请在目标应用播放音频…")
             preview -> { line("Tap to adjust captions.", source = true); line("轻点字幕调整样式") }
             phase == Phase.STOPPING -> line("正在结束翻译…")
-            phase == Phase.RECONNECTING -> line("连接中断，正在重连…")
+            phase == Phase.RECONNECTING -> {
+                Booth.entries.lastOrNull { it.translation.isNotBlank() }?.let { line(it.translation, older = true) }
+                line(Booth.status + "…")
+            }
             phase == Phase.CONNECTING -> line("正在连接…")
             else -> {
                 val rows = Booth.entries

@@ -110,12 +110,14 @@ class CaptureService : Service() {
             .setContentTitle(when {
                 checkOnly -> "Booth · 检测系统音频"
                 paused -> "Booth · 翻译已暂停"
+                Booth.phase == Phase.RECONNECTING -> "Booth · ${Booth.status}"
                 else -> "Booth · 实时翻译"
             })
             .setContentText(when {
                 checkOnly -> "仅在本机检测，不保存、不上传"
                 Booth.waitingForPlayback -> "未采集音频，播放媒体时自动翻译"
                 paused -> "未采集音频，点「继续」开始翻译"
+                Booth.phase == Phase.RECONNECTING -> "连接恢复后从当前播放位置继续"
                 else -> "正在翻译设备播放的声音，点按查看字幕"
             })
             .setOngoing(true)
@@ -142,6 +144,7 @@ class CaptureService : Service() {
         val id = SystemClock.elapsedRealtimeNanos().toString()
         private var projection: MediaProjection? = null
         private val link = PlaybackLink(this@CaptureService)
+        private val network = TranslationNetwork(this@CaptureService, main)
         override val followsPlayback get() = link.watching
         // Keep one audio policy per projection. Only the reader thread touches the recorder.
         private val reader = Executors.newSingleThreadExecutor { Thread(it, "Booth playback capture") }
@@ -175,6 +178,7 @@ class CaptureService : Service() {
         override fun pause(fromPlayer: Boolean) {
             if (session !== this || checkOnly || current == null) return
             current = null
+            network.stop()
             Booth.paused(fromPlayer)
             if (!fromPlayer) link.pause()
             updateNotification(paused = true)
@@ -184,10 +188,15 @@ class CaptureService : Service() {
             val token = projection ?: return
             if (session !== this || checkOnly || !Booth.canPause) return
             val resume = Booth.phase == Phase.PAUSED
+            val wasReconnecting = Booth.phase == Phase.RECONNECTING
             current = null
             if (resume && !fromPlayer) link.prepareResume()
             startCapture(token, Booth.restartLive(::end), resume && !fromPlayer)
-            if (resume) updateNotification(paused = false)
+            if (resume || wasReconnecting) updateNotification(paused = false)
+        }
+
+        override fun connectionChanged() {
+            if (session === this && current != null) updateNotification(paused = false)
         }
 
         private fun updateNotification(paused: Boolean) {
@@ -199,6 +208,7 @@ class CaptureService : Service() {
         private fun startCapture(token: MediaProjection, stream: AstClient?, resume: Boolean = false) {
             val next = Capture(stream)
             current = next
+            if (stream != null) network.watch(stream)
             reader.execute {
                 try {
                     capture(token, next, resume)
@@ -312,6 +322,7 @@ class CaptureService : Service() {
 
         private fun stopCapture() {
             current = null
+            network.stop()
             val token = projection
             projection = null
             if (token != null) {
