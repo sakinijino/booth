@@ -17,11 +17,15 @@ class SessionControlTest {
         var pauses = 0
         var restarts = 0
         var finishes = 0
-        override fun pause() {
+        override var followsPlayback = false
+        val playerEvents = mutableListOf<Boolean>()
+        override fun pause(fromPlayer: Boolean) {
+            if (fromPlayer) playerEvents.add(false)
             pauses++
-            Booth.paused()
+            Booth.paused(fromPlayer)
         }
-        override fun restart() {
+        override fun restart(fromPlayer: Boolean) {
+            if (fromPlayer) playerEvents.add(true)
             restarts++
             Booth.restartLive(Booth::end)
         }
@@ -48,8 +52,53 @@ class SessionControlTest {
         checkNotNull(result).getOrThrow()
     }
 
+    @Test fun grantAloneNeverStartsAStreamOrControlsThePlayer() = withControl { control ->
+        val history = Booth.entries
+        Booth.beginPaused(control)
+        assertEquals(Phase.PAUSED, Booth.phase)
+        assertFalse(Booth.waitingForPlayback)
+        Booth.playbackChanged(true)
+        Booth.save(Booth.config.copy(source = Booth.config.target, target = Booth.config.source))
+        assertEquals(0, control.restarts)
+        assertEquals(0, control.pauses)
+        Booth.stop()
+        assertEquals(Phase.IDLE, Booth.phase)
+        assertEquals(1, control.finishes)
+        assertSame(history, Booth.entries)
+    }
+
+    @Test fun linkedPlaybackFollowsNewMediaUntilManuallyPaused() = withControl { control ->
+        control.followsPlayback = true
+        Booth.beginPaused(control)
+        assertTrue(Booth.waitingForPlayback)
+        Booth.playbackChanged(false)
+        assertEquals(0, control.restarts)
+        Booth.playbackChanged(true)
+        Booth.playbackChanged(true)
+        assertEquals(Phase.CONNECTING, Booth.phase)
+        Booth.playbackChanged(false)
+        assertEquals(PauseReason.PLAYER, Booth.pauseReason)
+        assertTrue(Booth.waitingForPlayback)
+        Booth.playbackChanged(true)
+        assertEquals(listOf(true, false, true), control.playerEvents)
+        Booth.togglePause()
+        assertFalse(Booth.waitingForPlayback)
+        Booth.playbackChanged(false)
+        Booth.playbackChanged(true)
+        assertEquals(Phase.PAUSED, Booth.phase)
+        assertEquals(2, control.restarts)
+        Booth.togglePause()
+        Booth.playbackChanged(false)
+        assertTrue(Booth.waitingForPlayback)
+        Booth.stop()
+        Booth.playbackChanged(true)
+        assertEquals(Phase.IDLE, Booth.phase)
+        assertEquals(3, control.restarts)
+    }
+
     @Test fun liveChangesReplaceOnlyAffectedStreamsAndPreserveHistory() = withControl { control ->
-        Booth.beginLive(control, Booth::end)
+        Booth.beginPaused(control)
+        Booth.restartLive(Booth::end)
         val history = Booth.entries
         val initial = Booth.config
         Booth.save(initial.copy(volume = (initial.volume + 1) % 151, showSource = !initial.showSource))
@@ -90,7 +139,8 @@ class SessionControlTest {
         Booth.togglePause()
         assertEquals(Phase.CHECKING, Booth.phase)
         Booth.stop()
-        Booth.beginLive(control, Booth::end)
+        Booth.beginPaused(control)
+        Booth.restartLive(Booth::end)
         Booth.stopping()
         Booth.togglePause()
         Booth.stop()

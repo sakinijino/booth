@@ -73,7 +73,8 @@ class CaptureService : Service() {
                 notifications.createNotificationChannel(
                     NotificationChannel(CHANNEL, "实时翻译", NotificationManager.IMPORTANCE_LOW)
                 )
-                startForeground(NOTIFICATION_ID, notification(next), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+                startForeground(NOTIFICATION_ID, notification(next, paused = !checkOnly),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
                 val grant = requireNotNull(intent.getParcelableExtra<Intent>("projection"))
                 next.start(grant)
             } catch (_: SecurityException) {
@@ -92,7 +93,7 @@ class CaptureService : Service() {
         super.onDestroy()
     }
 
-    private fun notification(owner: Session, paused: Boolean = false): Notification {
+    private fun notification(owner: Session, paused: Boolean): Notification {
         val checkOnly = owner.checkOnly
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java)
@@ -113,7 +114,8 @@ class CaptureService : Service() {
             })
             .setContentText(when {
                 checkOnly -> "仅在本机检测，不保存、不上传"
-                paused -> "已停止采集音频，保留屏幕共享授权"
+                Booth.waitingForPlayback -> "未采集音频，播放媒体时自动翻译"
+                paused -> "未采集音频，点「继续」开始翻译"
                 else -> "正在翻译设备播放的声音，点按查看字幕"
             })
             .setOngoing(true)
@@ -140,6 +142,7 @@ class CaptureService : Service() {
         val id = SystemClock.elapsedRealtimeNanos().toString()
         private var projection: MediaProjection? = null
         private val link = PlaybackLink(this@CaptureService)
+        override val followsPlayback get() = link.watching
         // Keep one audio policy per projection. Only the reader thread touches the recorder.
         private val reader = Executors.newSingleThreadExecutor { Thread(it, "Booth playback capture") }
         private var recorder: AudioRecord? = null
@@ -151,28 +154,39 @@ class CaptureService : Service() {
                 .getMediaProjection(Activity.RESULT_OK, grant))
             projection = token
             token.registerCallback(this, main)
-            val stream = if (checkOnly) {
+            if (checkOnly) {
                 Booth.beginCheck(this)
                 main.postDelayed(timeout, 30_000)
-                null
-            } else Booth.beginLive(this, ::end)
-            startCapture(token, stream)
+                startCapture(token, null)
+            } else {
+                // Hold only the projection grant until the first explicit or linked play.
+                Booth.beginPaused(this)
+                if (Booth.waitingForPlayback) updateNotification(paused = true)
+            }
         }
 
-        override fun pause() {
+        override fun refreshPlaybackLink() {
+            link.watch { playing ->
+                if (session === this && projection != null) Booth.playbackChanged(playing)
+            }
+            if (Booth.phase == Phase.PAUSED) updateNotification(paused = true)
+        }
+
+        override fun pause(fromPlayer: Boolean) {
             if (session !== this || checkOnly || current == null) return
             current = null
-            Booth.paused()
-            link.pause()
+            Booth.paused(fromPlayer)
+            if (!fromPlayer) link.pause()
             updateNotification(paused = true)
         }
 
-        override fun restart() {
+        override fun restart(fromPlayer: Boolean) {
             val token = projection ?: return
             if (session !== this || checkOnly || !Booth.canPause) return
             val resume = Booth.phase == Phase.PAUSED
             current = null
-            startCapture(token, Booth.restartLive(::end), resume)
+            if (resume && !fromPlayer) link.prepareResume()
+            startCapture(token, Booth.restartLive(::end), resume && !fromPlayer)
             if (resume) updateNotification(paused = false)
         }
 

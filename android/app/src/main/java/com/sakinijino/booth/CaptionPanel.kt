@@ -170,7 +170,8 @@ internal class CaptionPanel(
             lastPhase = phase
             val paused = phase == Phase.PAUSED
             if (!preview && !checking) {
-                if (paused && !minimized) showControls()
+                // A pause in the video app should leave the video and its controls visible.
+                if (paused && !minimized && Booth.pauseReason != PauseReason.PLAYER) showControls()
                 if ((wasPaused && !paused || phase == Phase.STOPPING) && !minimized) showCaptions()
             }
             val icon = when {
@@ -249,6 +250,7 @@ internal class CaptionPanel(
                     }
                 }
                 if (text.isEmpty()) line(when {
+                    Booth.waitingForPlayback -> "等待播放 · 播放时自动翻译"
                     phase == Phase.PAUSED -> "翻译已暂停"
                     Booth.silent -> "未检测到声音，请检查播放应用"
                     else -> "等待播放 · 轻点字幕调设置"

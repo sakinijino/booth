@@ -148,7 +148,8 @@ class BoothSessionTest {
         assumeTrue(onMain { !Booth.active && Booth.entries.isEmpty() && !Booth.overlayVisible })
         onMain {
             // Exercise the service's state transitions without a projection grant or network traffic.
-            val client = Booth.beginLive { Booth.end(it) }
+            Booth.beginPaused()
+            val client = Booth.restartLive { Booth.end(it) }
             try {
                 assertEquals(Phase.CONNECTING, Booth.phase)
                 assertTrue(Booth.active)
@@ -217,8 +218,8 @@ class BoothSessionTest {
         assumeTrue(Settings.canDrawOverlays(app))
         assumeTrue(onMain { !Booth.active && !Booth.overlayVisible && Booth.entries.isEmpty() })
         val control = object : SessionControl {
-            override fun pause() = Booth.paused()
-            override fun restart() { Booth.restartLive(Booth::end) }
+            override fun pause(fromPlayer: Boolean) = Booth.paused(fromPlayer)
+            override fun restart(fromPlayer: Boolean) { Booth.restartLive(Booth::end) }
             override fun finish() = Booth.end(null)
         }
         fun click(title: String) {
@@ -227,8 +228,7 @@ class BoothSessionTest {
         }
         val original = onMain { Booth.config }
         try {
-            onMain { Booth.beginLive(control, Booth::end) }
-            click("暂停翻译")
+            onMain { Booth.beginPaused(control) }
             assertEquals(Phase.PAUSED, onMain { Booth.phase })
             click("交换语言")
             assertEquals(original.target, onMain { Booth.config.source })

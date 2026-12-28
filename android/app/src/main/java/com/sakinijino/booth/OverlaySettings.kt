@@ -109,9 +109,9 @@ internal class OverlaySettings(
     private val bilingual = ui.panelAction("显示原文") { save(Booth.config.copy(showSource = !Booth.config.showSource)) }
     private val link = ui.panelAction("联动播放器") {
         val enabled = !PlaybackLink.enabled(ui)
-        PlaybackLink.setEnabled(ui, enabled)
+        Booth.setPlaybackLink(enabled)
         refreshSwitches()
-        if (enabled) toast("暂停或继续翻译时，尝试同步控制播放器。部分应用不支持。")
+        if (enabled) toast("播放媒体时自动翻译，暂停时跟随。手动暂停翻译后需手动继续。")
     }
     private val sizes = listOf("小", "中", "大", "特大").mapIndexed { index, name ->
         ui.panelAction(name) { style.size = index; refreshStyle(); restyle() }

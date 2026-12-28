@@ -242,7 +242,13 @@ class MainActivity : Activity() {
             if (checkOnly) {
                 append("授权后请切换到目标应用并播放一段视频。Booth 会在本机检测 30 秒，不保存、不上传。")
             } else {
-                append("Booth 会将允许采集的应用音频发送至火山引擎，可能产生费用。请确保已获得许可。")
+                append("授权后先暂停。")
+                if (PlaybackLink.enabled(this@MainActivity)) {
+                    append("已开启播放器联动，媒体开始播放时会自动翻译。")
+                } else {
+                    append("点播放键开始翻译。")
+                }
+                append("翻译时会将允许采集的应用音频发送至火山引擎，可能产生费用。请确保已获得许可。")
             }
             append("\n\nAndroid 会请求麦克风和屏幕共享权限。Booth 只采集播放音频，不录制麦克风或画面。")
             if (!Settings.canDrawOverlays(this@MainActivity)) {
@@ -251,7 +257,7 @@ class MainActivity : Activity() {
                 append("\n\n切换应用后翻译会继续。可在浮窗、通知或 Booth 中停止翻译。")
             }
             if (!checkOnly && Booth.entries.isNotEmpty()) {
-                append("\n\n开始后将清空上次的字幕。如需保留，请先导出。")
+                append("\n\n开始采集音频时会清空上次的字幕。如需保留，请先导出。")
             }
         }
         prompt = AlertDialog.Builder(this)

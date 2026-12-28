@@ -22,6 +22,7 @@ internal class BoothScreen(private val host: MainActivity) : LinearLayout(host) 
     private var lastPhase: Phase? = null
     private var lastConfig: BoothConfig? = null
     private var lastOverlay = false
+    private var lastWaiting = false
     private var notificationsEnabled = true
     private var offerNotifications = false
 
@@ -106,11 +107,13 @@ internal class BoothScreen(private val host: MainActivity) : LinearLayout(host) 
     fun render() {
         val phase = Booth.phase
         val c = Booth.config
-        if (lastPhase != phase || lastConfig != c || lastOverlay != Booth.overlayVisible) {
+        if (lastPhase != phase || lastConfig != c || lastOverlay != Booth.overlayVisible ||
+            lastWaiting != Booth.waitingForPlayback) {
             renderControls(c, phase)
             lastConfig = c
             lastPhase = phase
             lastOverlay = Booth.overlayVisible
+            lastWaiting = Booth.waitingForPlayback
         }
         val error = phase == Phase.ERROR
         val warning = error || phase == Phase.RECONNECTING || Booth.silent
@@ -156,7 +159,10 @@ internal class BoothScreen(private val host: MainActivity) : LinearLayout(host) 
             phase == Phase.STOPPING -> "正在接收最后一句字幕…"
             !c.ready -> "首次使用需配置火山引擎 AST 服务。"
             fallback -> "悬浮窗未开启，可在这里控制翻译。"
+            Booth.waitingForPlayback -> "播放媒体时自动翻译，也可以点浮窗播放键。"
             phase == Phase.PAUSED -> "已暂停采集，轻点浮窗中的播放键继续。"
+            !Booth.active && PlaybackLink.enabled(host) -> "启动后先暂停，播放媒体时自动翻译。"
+            !Booth.active -> "启动后先暂停，在浮窗里点播放开始翻译。"
             else -> "轻点悬浮字幕调设置，长按缩成悬浮球。"
         }
         controls.visible(fallback)

@@ -18,10 +18,14 @@ enum class Phase { IDLE, CHECKING, CONNECTING, LIVE, RECONNECTING, PAUSED, STOPP
 
 /** Main-thread commands bound to the current projection, never a new service start. */
 internal interface SessionControl {
-    fun pause()
-    fun restart()
+    fun pause(fromPlayer: Boolean = false)
+    fun restart(fromPlayer: Boolean = false)
+    val followsPlayback: Boolean get() = false
+    fun refreshPlaybackLink() {}
     fun finish()
 }
+
+internal enum class PauseReason { READY, PLAYER, MANUAL }
 
 interface AstListener {
     fun onStarted()
@@ -47,6 +51,10 @@ object Booth {
         private set
     var phase = Phase.IDLE
         private set
+    internal var pauseReason = PauseReason.READY
+        private set
+    val waitingForPlayback get() = phase == Phase.PAUSED && pauseReason != PauseReason.MANUAL &&
+        control?.followsPlayback == true
     var captureResult: String? = null
         private set
     var heardAudio = false
@@ -64,7 +72,7 @@ object Booth {
         Phase.CONNECTING -> "正在连接"
         Phase.LIVE -> if (silent) "没有收到声音，请播放媒体或检查应用是否允许采集。" else "翻译中"
         Phase.STOPPING -> "收尾中"
-        Phase.PAUSED -> "已暂停"
+        Phase.PAUSED -> if (waitingForPlayback) "等待播放" else "已暂停"
         Phase.RECONNECTING, Phase.ERROR -> detail
     }
 
@@ -143,7 +151,6 @@ object Booth {
         check(!active)
         hideOverlay()
         this.control = control
-        if (next != Phase.CHECKING) transcript = Transcript()
         heardAudio = false
         captureResult = null
         phase = next
@@ -152,6 +159,27 @@ object Booth {
     }
 
     internal fun beginCheck(control: SessionControl? = null) = begin(Phase.CHECKING, control)
+
+    internal fun beginPaused(control: SessionControl? = null) {
+        check(!active)
+        pauseReason = PauseReason.READY
+        control?.refreshPlaybackLink()
+        begin(Phase.PAUSED, control)
+    }
+
+    internal fun setPlaybackLink(enabled: Boolean) {
+        PlaybackLink.setEnabled(app, enabled)
+        if (canPause) {
+            control?.refreshPlaybackLink()
+            publish()
+        }
+    }
+
+    internal fun playbackChanged(playing: Boolean) {
+        if (control?.followsPlayback != true) return
+        if (playing && waitingForPlayback) control?.restart(fromPlayer = true)
+        if (!playing && streaming) control?.pause(fromPlayer = true)
+    }
 
     fun detectedPlayback() {
         if (phase == Phase.CHECKING && !heardAudio) {
@@ -165,22 +193,20 @@ object Booth {
         else if (streaming) control?.pause()
     }
 
-    internal fun paused() {
+    internal fun paused(fromPlayer: Boolean) {
         disconnect()
+        pauseReason = if (fromPlayer) PauseReason.PLAYER else PauseReason.MANUAL
         phase = Phase.PAUSED
         silent = false
         publish()
     }
 
-    internal fun beginLive(control: SessionControl? = null, onEnd: (String?) -> Unit): AstClient {
-        begin(Phase.CONNECTING, control)
-        return newStream(onEnd)
-    }
-
     internal fun restartLive(onEnd: (String?) -> Unit): AstClient {
         check(canPause)
         disconnect()
-        transcript.reconnect()
+        // Opening the paused controls and dismissing them must not discard the last captions.
+        if (phase == Phase.PAUSED && pauseReason == PauseReason.READY) transcript = Transcript()
+        else transcript.reconnect()
         phase = Phase.CONNECTING
         silent = false
         return newStream(onEnd).also { publish() }
