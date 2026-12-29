@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { Transcript, serialize, parseReplay, clock } from '../src/transcript.ts'
+import { Transcript, serialize, parseReplay, clock, coversAll } from '../src/transcript.ts'
 
 const fixture = readFileSync(new URL('../../testdata/replay/harvard_en_zh_s2s.jsonl', import.meta.url), 'utf8')
 const events = parseReplay(fixture)
@@ -38,9 +38,30 @@ test('reconnect seals incomplete pairs and keeps the export timeline increasing'
   const t = new Transcript()
   const first = { name: 'SourceFinal', text: 'A', start_ms: 0, end_ms: 1000 }
   t.append(first)
-  t.reconnect()
+  t.reconnect(800)
   t.append({ ...first, name: 'TranslationFinal', text: '乙' })
   assert.equal(t.entries[1].start_ms, 1000)
   assert.equal(t.entries[0].translation, '')
+  assert.equal(t.entries[0].interrupted, true)
+  assert.equal(t.entries[1].interrupted, undefined)
   assert.equal(clock(3600123, true), '01:00:00,123')
+})
+
+test('reconnecting after silence preserves the gap without fractional SRT timestamps', () => {
+  const t = new Transcript()
+  t.append({ name: 'SourceFinal', text: 'A', start_ms: 0, end_ms: 15000 })
+  t.reconnect(60000.1)
+  t.append({ name: 'TranslationFinal', text: '乙', start_ms: 1000, end_ms: 2000 })
+  assert.match(serialize(t.entries, 'srt', true), /00:01:01,000 --> 00:01:02,000/)
+})
+
+test('partial or filtered exports cannot dismiss the overwrite warning', () => {
+  const t = new Transcript()
+  t.append({ name: 'SourceFinal', text: 'Source' })
+  t.append({ name: 'TranslationFinal', text: '译文' })
+  assert.equal(coversAll(t.entries, 'txt', true), true)
+  assert.equal(coversAll(t.entries, 'txt', false), false)
+  assert.equal(coversAll(t.entries, 'srt', true), false)
+  t.append({ name: 'SourcePartial', text: 'unfin' })
+  assert.equal(coversAll(t.entries, 'json', true), false)
 })

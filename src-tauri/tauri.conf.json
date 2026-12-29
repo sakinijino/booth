@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Booth",
-  "version": "2.0.5",
+  "version": "2.2.0",
   "identifier": "com.sakinijino.booth",
   "build": {
     "frontendDist": "../ui/dist",
@@ -20,8 +20,12 @@
       {
         "label": "main",
         "title": "Booth",
-        "width": 880,
-        "height": 656,
+        "width": 900,
+        "height": 630,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 18, "y": 25 },
+        "backgroundThrottling": "disabled",
         "resizable": true,
         "fullscreen": false,
         "minWidth": 680,
@@ -30,8 +34,12 @@
       {
         "label": "captions",
         "title": "Booth · 浮动字幕",
-        "width": 620,
-        "height": 186,
+        "theme": "Dark",
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "width": 640,
+        "height": 166,
+        "acceptFirstMouse": true,
         "minWidth": 360,
         "minHeight": 125,
         "visible": false,

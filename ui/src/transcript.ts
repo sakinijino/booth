@@ -18,6 +18,7 @@ export type Entry = {
   translation: string
   sourceFinal: boolean
   translationFinal: boolean
+  interrupted?: boolean
   start_ms?: number
   end_ms?: number
 }
@@ -31,9 +32,13 @@ export class Transcript {
   private offset = 0
   private end = 0
 
-  reconnect() {
+  reconnect(elapsedMs: number) {
+    for (let i = this.translation; i < this.entries.length; i++) {
+      this.entries[i] = { ...this.entries[i], interrupted: true }
+    }
     this.source = this.translation = this.entries.length
-    this.offset = this.end
+    // A quiet stretch may end well after the most recent timed caption.
+    this.offset = Math.max(this.end, Math.round(elapsedMs))
   }
 
   append(event: CaptionEvent) {
@@ -67,6 +72,14 @@ export function clock(ms: number, srt = false) {
 }
 
 export type Format = 'txt' | 'srt' | 'json'
+
+export function coversAll(entries: Entry[], format: Format, bilingual: boolean) {
+  return entries.every(e =>
+    (!e.source || (bilingual && e.sourceFinal)) &&
+    (!e.translation || e.translationFinal) &&
+    (format !== 'srt' || (e.start_ms != null && e.end_ms != null)))
+}
+
 export function serialize(entries: Entry[], format: Format, bilingual: boolean) {
   const rows = entries.map(e => ({
     start_ms: e.start_ms, end_ms: e.end_ms,

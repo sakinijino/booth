@@ -7,11 +7,11 @@
 //! and desktop UI alike.
 //!
 //! Reconnection: recoverable failures (socket drop, server busy) trigger an
-//! exponential-backoff reconnect with a fresh session, buffering up to
-//! `max_buffer_chunks` of audio (oldest dropped) during the outage. Fatal
-//! failures (bad credentials, bad params) stop the pipeline.
+//! exponential-backoff reconnect with a fresh session. WAV inputs buffer up
+//! to `max_buffer_chunks`; live captions must resume at the current sound.
 
 use std::collections::VecDeque;
+use std::future::Future;
 use std::time::Duration;
 
 use tokio::sync::{broadcast, mpsc};
@@ -22,14 +22,6 @@ use crate::config::Config;
 use crate::decode::SentenceDecoder;
 use crate::frames::CHUNK_MS;
 use crate::session::ServerEvent;
-
-/// Volcano status codes that indicate a transient server condition.
-const RECOVERABLE_STATUS: &[i32] = &[
-    11301,    // LIMIT_QPS
-    11303,    // SERVER_BUSY
-    11305,    // SERVICE_UNAVAILABLE (gateway)
-    55000001, // SERVER_PROCESSING_ERROR ("simul err"; observed transient mid-session)
-];
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(tag = "name")]
@@ -83,6 +75,8 @@ pub trait PcmSink: Send {
     }
     /// Current sentence is complete.
     fn sentence_end(&mut self) {}
+    /// Drop queued speech from a disconnected live session.
+    fn discard_speech(&mut self) {}
     /// Called during graceful shutdown without blocking the async executor.
     fn is_drained(&mut self) -> bool {
         true
@@ -99,8 +93,9 @@ impl PcmSink for NullSink {
 
 #[derive(Debug, Clone)]
 pub struct PipelineOptions {
-    /// Maximum number of packets buffered during an outage.
+    /// File translation only. Live audio is discarded through reconnection.
     pub max_buffer_chunks: usize,
+    /// File translation only. Live sessions retry until stopped.
     pub max_reconnect_attempts: u32,
     pub keepalive: Duration,
     /// Test hook: simulate a dropped connection this long after the first
@@ -143,20 +138,28 @@ impl Pipeline {
         broadcast::Receiver<SessionEvent>,
     ) {
         let (tx, rx) = broadcast::channel(1024);
-        let handle = tokio::spawn(run(config, audio_rx, sink, options, tx));
+        let handle = tokio::spawn(run(config, audio_rx, sink, options, tx, Source::File));
         (handle, rx)
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Source {
+    File,
+    Live,
+}
+
 struct Input {
+    source: Source,
     audio_rx: mpsc::Receiver<Vec<u8>>,
     pending: VecDeque<Vec<u8>>,
     source_done: bool,
 }
 
 impl Input {
-    fn new(audio_rx: mpsc::Receiver<Vec<u8>>) -> Self {
+    fn new(audio_rx: mpsc::Receiver<Vec<u8>>, source: Source) -> Self {
         Self {
+            source,
             audio_rx,
             pending: VecDeque::new(),
             source_done: false,
@@ -176,18 +179,36 @@ pub(crate) async fn run(
     mut sink: Box<dyn PcmSink>,
     options: PipelineOptions,
     tx: broadcast::Sender<SessionEvent>,
+    source: Source,
 ) -> Result<(), PipelineError> {
     let emit = |ev: SessionEvent| {
         let _ = tx.send(ev);
     };
-    let mut input = Input::new(audio_rx);
+    let mut input = Input::new(audio_rx, source);
     let mut attempt: u32 = 0;
+    let mut live_retry = None;
     let mut simulate_disconnect = options.simulate_disconnect_after;
 
     loop {
-        emit(SessionEvent::Connecting);
         let mut logid = None;
-        let session = match connect_and_start(&config, &mut logid).await {
+        let connect = async {
+            emit(SessionEvent::Connecting);
+            connect_and_start(&config, &mut logid).await
+        };
+        let result = if let Some(delay) = live_retry.take() {
+            // Keep the opening words on first launch. After a disconnect discard
+            // everything up to the new SessionStarted, including the handshake.
+            let resumed = reconnect_live(&mut input.audio_rx, delay, connect).await;
+            let Some(result) = resumed else {
+                // Capture stopped while disconnected. There is no session to flush.
+                emit(SessionEvent::Finished);
+                return Ok(());
+            };
+            result
+        } else {
+            connect.await
+        };
+        let session = match result {
             Ok(client) => {
                 let started = tokio::time::Instant::now();
                 emit(SessionEvent::Connected {
@@ -213,7 +234,7 @@ pub(crate) async fn run(
                 }
                 result
             }
-            Err(e) => classify_connect_error(e),
+            Err(e) => classify_connect_error(e, source),
         };
 
         match session {
@@ -242,8 +263,8 @@ pub(crate) async fn run(
                 return Err(PipelineError::Fatal(message));
             }
             SessionOutcome::Reconnect(reason) => {
-                attempt += 1;
-                if attempt > options.max_reconnect_attempts {
+                attempt = attempt.saturating_add(1);
+                if source == Source::File && attempt > options.max_reconnect_attempts {
                     let message =
                         format!("重连 {} 次失败，{reason}", options.max_reconnect_attempts);
                     emit(SessionEvent::Fatal {
@@ -258,6 +279,11 @@ pub(crate) async fn run(
                     reason,
                     delay_ms: delay.as_millis() as u64,
                 });
+                if source == Source::Live {
+                    sink.discard_speech();
+                    live_retry = Some(delay);
+                    continue;
+                }
                 // Keep draining the source during the outage so capture
                 // never blocks; keep only the freshest chunks.
                 buffer_during(
@@ -276,6 +302,32 @@ pub(crate) async fn run(
                     });
                     return Err(PipelineError::Fatal(message));
                 }
+            }
+        }
+    }
+}
+
+/// Keep consuming live input while both the retry timer and the new session
+/// handshake run. Closing the tap cancels either wait, even during a long outage.
+async fn reconnect_live<T>(
+    audio: &mut mpsc::Receiver<Vec<u8>>,
+    delay: Duration,
+    connect: impl Future<Output = T>,
+) -> Option<T> {
+    let retry = async {
+        tokio::time::sleep(delay).await;
+        connect.await
+    };
+    tokio::pin!(retry);
+    loop {
+        tokio::select! {
+            biased;
+            chunk = audio.recv() => { chunk?; }
+            result = &mut retry => {
+                // Audio could have arrived on another thread during the last
+                // poll of the handshake. Leave only subsequent captures.
+                while audio.try_recv().is_ok() {}
+                return (!audio.is_closed()).then_some(result);
             }
         }
     }
@@ -301,6 +353,7 @@ async fn run_session<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     speech: bool,
 ) -> SessionOutcome {
     let Input {
+        source,
         audio_rx,
         pending,
         source_done,
@@ -382,6 +435,9 @@ async fn run_session<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
                             tracing::warn!("connection lost after source end: {e}");
                             return SessionOutcome::Finished;
                         }
+                        if *source == Source::Live && matches!(e, ClientError::Protocol(_)) {
+                            return SessionOutcome::Fatal("无法解析翻译服务响应".into());
+                        }
                         return SessionOutcome::Reconnect(classify_stream_error(e));
                     }
                 };
@@ -428,11 +484,7 @@ async fn run_session<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
                     }
                     ServerEvent::SessionFinished => return SessionOutcome::Finished,
                     ServerEvent::SessionFailed { status_code, message } => {
-                        let desc = format!("session failed: status={status_code} {message}");
-                        if RECOVERABLE_STATUS.contains(&status_code) {
-                            return SessionOutcome::Reconnect(desc);
-                        }
-                        return SessionOutcome::Fatal(desc);
+                        return classify_status(*source, status_code, &message);
                     }
                     ServerEvent::SessionStarted { .. }
                     | ServerEvent::TtsEnded
@@ -491,27 +543,79 @@ impl SilenceDetector {
     }
 }
 
-fn classify_connect_error(e: ClientError) -> SessionOutcome {
+fn classify_status(source: Source, code: i32, message: &str) -> SessionOutcome {
+    let busy = matches!(code, 11301 | 11303 | 11305 | 55000001);
+    if source == Source::File {
+        let reason = format!("session failed: status={code} {message}");
+        return if busy {
+            SessionOutcome::Reconnect(reason)
+        } else {
+            SessionOutcome::Fatal(reason)
+        };
+    }
+
+    // Same AST v2 retry policy as Android. Don't display server-supplied text
+    // in the desktop UI: it may contain request details.
+    let unavailable = busy || (55000000..=55099999).contains(&code);
+    let reason = match code {
+        11200 => "没有访问权限，请检查 API 凭据和资源授权",
+        11100 | 11500 | 45000001 => "请求参数无效，请检查语言和翻译模式",
+        11302 => "翻译额度已用完，请检查服务配额",
+        11104 | 11105 | 45000002 => "服务未检测到声音，请检查播放内容",
+        45000081 => "翻译服务等待音频超时",
+        _ if unavailable => "翻译服务暂时不可用",
+        _ => "翻译服务返回错误",
+    };
+    let reason = format!("{reason}（状态码 {code}）");
+    if unavailable || code == 45000081 {
+        SessionOutcome::Reconnect(reason)
+    } else {
+        SessionOutcome::Fatal(reason)
+    }
+}
+
+// tokio-rustls wraps certificate validation errors in io::Error.
+fn certificate_error(error: &std::io::Error) -> bool {
+    let cause = error
+        .get_ref()
+        .and_then(|e| e.downcast_ref::<rustls::Error>());
+    matches!(
+        cause,
+        Some(rustls::Error::InvalidCertificate(_) | rustls::Error::NoCertificatesPresented)
+    )
+}
+
+fn classify_connect_error(e: ClientError, source: Source) -> SessionOutcome {
     match &e {
         ClientError::SessionFailed {
             status_code,
             message,
-        } => {
-            let desc = format!("start session failed: status={status_code} {message}");
-            if RECOVERABLE_STATUS.contains(status_code) {
-                SessionOutcome::Reconnect(desc)
-            } else {
-                SessionOutcome::Fatal(desc)
-            }
-        }
+        } => classify_status(source, *status_code, message),
         ClientError::Protocol(_) => SessionOutcome::Fatal(e.to_string()),
         ClientError::WebSocket(ws) => {
             use tokio_tungstenite::tungstenite::Error as WsError;
             match ws.as_ref() {
+                WsError::Http(resp)
+                    if source == Source::Live
+                        && matches!(resp.status().as_u16(), 408 | 425 | 429) =>
+                {
+                    SessionOutcome::Reconnect(format!(
+                        "翻译服务暂时不可用（HTTP {}）",
+                        resp.status().as_u16()
+                    ))
+                }
                 // Handshake rejected (401/403 bad credentials etc.).
                 WsError::Http(resp) if resp.status().is_client_error() => SessionOutcome::Fatal(
                     format!("握手被拒绝 (HTTP {}): 请检查 API 凭据", resp.status()),
                 ),
+                WsError::Io(error) if source == Source::Live && certificate_error(error) => {
+                    SessionOutcome::Fatal("无法验证安全连接，请检查网络和系统时间".into())
+                }
+                WsError::Tls(_) | WsError::Url(_) | WsError::AttackAttempt
+                    if source == Source::Live =>
+                {
+                    SessionOutcome::Fatal("无法建立安全连接，请检查网络和系统时间".into())
+                }
                 _ => SessionOutcome::Reconnect(format!("connect failed: {ws}")),
             }
         }

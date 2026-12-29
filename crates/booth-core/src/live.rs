@@ -1,5 +1,5 @@
 //! One owner for the tap, playback stream and pipeline, shared by both frontends.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 use std::time::Duration;
 
 #[cfg(any(target_os = "macos", test))]
@@ -12,8 +12,13 @@ use crate::pipeline;
 use crate::Mode;
 use crate::{Config, SessionEvent};
 
+enum Shutdown {
+    Drain,
+    Cancel,
+}
+
 pub struct Controls {
-    stop: Option<oneshot::Sender<()>>,
+    stop: Option<oneshot::Sender<Shutdown>>,
     #[cfg(target_os = "macos")]
     volume: Option<crate::playback::VolumeHandle>,
 }
@@ -21,7 +26,19 @@ pub struct Controls {
 impl Controls {
     pub fn stop(&mut self) {
         if let Some(stop) = self.stop.take() {
-            let _ = stop.send(());
+            let _ = stop.send(Shutdown::Drain);
+        }
+    }
+
+    /// Pause or replace a stream without playing its tail. The owner may
+    /// start a new stream after LiveSession delivers the terminal event.
+    pub fn cancel(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            #[cfg(target_os = "macos")]
+            if let Some(volume) = self.volume.take() {
+                volume.set(0.);
+            }
+            let _ = stop.send(Shutdown::Cancel);
         }
     }
 
@@ -119,26 +136,120 @@ pub async fn start(config: Config, volume: u16) -> Result<(Controls, LiveSession
             warn_on_silence: true,
             ..Default::default()
         };
-        let run = pipeline::run(config, audio, sink, options, tx.clone());
-        tokio::pin!(run);
-        tokio::select! {
-            _ = &mut run => (),
-            _ = stopped => {
-                // Release system audio first. EOF lets the service flush the last
-                // sentence; a stalled handshake or reconnect cannot trap Stop.
-                drop(capture);
-                if tokio::time::timeout(Duration::from_secs(5), run).await.is_err() {
-                    let _ = tx.send(SessionEvent::Finished);
-                }
-            }
-        }
+        let run = pipeline::run(
+            config,
+            audio,
+            sink,
+            options,
+            tx.clone(),
+            pipeline::Source::Live,
+        );
+        supervise(capture, stopped, run, tx).await;
     });
     Ok((control, LiveSession { task, events }))
+}
+
+#[cfg(any(target_os = "macos", test))]
+async fn supervise(
+    capture: impl Send,
+    stopped: oneshot::Receiver<Shutdown>,
+    run: impl std::future::Future,
+    tx: broadcast::Sender<SessionEvent>,
+) {
+    tokio::pin!(run);
+    tokio::select! {
+        biased;
+        command = stopped => {
+            // Releasing the tap closes the PCM channel. Only a graceful stop
+            // waits for the service to finish the last sentence.
+            drop(capture);
+            if matches!(command, Ok(Shutdown::Cancel))
+                || tokio::time::timeout(Duration::from_secs(5), run).await.is_err()
+            {
+                let _ = tx.send(SessionEvent::Finished);
+            }
+        }
+        _ = &mut run => (),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn controls() -> (Controls, oneshot::Receiver<Shutdown>) {
+        let (stop, stopped) = oneshot::channel();
+        (
+            Controls {
+                stop: Some(stop),
+                #[cfg(target_os = "macos")]
+                volume: None,
+            },
+            stopped,
+        )
+    }
+
+    #[tokio::test]
+    async fn cancel_skips_drain_and_finishes_after_releasing_both_devices() {
+        let (mut control, stopped) = controls();
+        let (tap, mut tap_closed) = oneshot::channel::<()>();
+        let (output, mut output_closed) = oneshot::channel::<()>();
+        let (tx, events) = broadcast::channel(4);
+        let run = async move {
+            let _held = output;
+            std::future::pending::<()>().await;
+        };
+        let task = tokio::spawn(supervise(tap, stopped, run, tx));
+        let mut session = LiveSession { task, events };
+        control.cancel();
+        control.stop();
+        let event = tokio::time::timeout(Duration::from_secs(1), session.next_event())
+            .await
+            .unwrap();
+        assert_eq!(event, SessionEvent::Finished);
+        assert_eq!(
+            tap_closed.try_recv(),
+            Err(oneshot::error::TryRecvError::Closed)
+        );
+        assert_eq!(
+            output_closed.try_recv(),
+            Err(oneshot::error::TryRecvError::Closed)
+        );
+        assert_eq!(
+            session.events.try_recv(),
+            Err(broadcast::error::TryRecvError::Closed)
+        );
+    }
+
+    #[tokio::test]
+    async fn stop_still_allows_the_final_caption() {
+        let (mut control, stopped) = controls();
+        let (tap, tap_closed) = oneshot::channel::<()>();
+        let (tx, events) = broadcast::channel(4);
+        let tail = tx.clone();
+        let run = async move {
+            assert!(tap_closed.await.is_err());
+            tail.send(SessionEvent::TranslationFinal {
+                text: "最后一句".into(),
+                start_ms: 0,
+                end_ms: 100,
+            })
+            .unwrap();
+            tail.send(SessionEvent::Finished).unwrap();
+        };
+        let task = tokio::spawn(supervise(tap, stopped, run, tx));
+        let mut session = LiveSession { task, events };
+        control.stop();
+        assert!(matches!(
+            session.next_event().await,
+            SessionEvent::TranslationFinal { .. }
+        ));
+        assert_eq!(session.next_event().await, SessionEvent::Finished);
+        assert_eq!(
+            session.events.try_recv(),
+            Err(broadcast::error::TryRecvError::Closed)
+        );
+    }
 
     #[test]
     fn subtitles_never_mute_system_audio() {

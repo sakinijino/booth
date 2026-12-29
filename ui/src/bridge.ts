@@ -1,5 +1,6 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import type { Entry, Format } from './transcript'
+import type { Phase } from './session'
 
 export const desktop = isTauri()
 
@@ -41,7 +42,19 @@ export const defaults: Settings = {
   show_source_text: true, auto_scroll: true, keep_original: false, supported: false,
 }
 
+export type PanelAction =
+  | { type: 'toggle' | 'stop' | 'show' | 'bilingual' }
+  | { type: 'volume' | 'size', value: number }
+
 export type PanelState = {
+  phase: Phase
+  primary: string
+  busy: boolean
+  volume: number
+  speech: boolean
+  size: number
+  active: boolean
+  preview: boolean
   entries: Entry[]
   status: string
   bilingual: boolean

@@ -54,7 +54,7 @@
       <h2 id="setup-title">翻译服务设置</h2>
       <button class="icon" type="button" aria-label="关闭设置" onclick={close}><Icon name="close"/></button>
     </div>
-    <p>在火山引擎控制台开通 AST 同声传译服务后，填入应用凭据。密钥以明文保存在本机的 <code>~/.booth/config.json</code>。</p>
+    <p>填入火山引擎同声传译凭据。测试连接不会采集声音。</p>
     <fieldset disabled={pending}>
       <label>认证方式 {envAuth ? '（由环境变量指定）' : ''}
         <select bind:value={authMode} disabled={envAuth}>
@@ -77,9 +77,13 @@
             placeholder={config.env_access_key ? '由环境变量提供' : config.has_access_key ? '已保存，留空保持不变' : '输入 Access Key'} />
         </label>
       {/if}
-      <label>Resource ID {config.env_resource_id ? '（环境变量）' : ''}
-        <input type="text" spellcheck="false" autocomplete="off" bind:value={resource} disabled={config.env_resource_id} />
-      </label>
+      <details>
+        <summary>资源 ID<span class="spacer"></span>
+          <span>{config.env_resource_id ? '环境变量' : resource === 'volc.service_type.10053' ? '默认' : '自定义'}</span>
+          <Icon name="down" size={15}/>
+        </summary>
+        <input type="text" aria-label="资源 ID" spellcheck="false" autocomplete="off" bind:value={resource} disabled={config.env_resource_id}/>
+      </details>
       <details>
         <summary>
           英译中术语
@@ -93,7 +97,7 @@
         <p id="terms-hint">每行填写一个热词或「原文 = 译文」，最多 1000 条。仅在英译中时发送至火山引擎，包括测试连接。术语不保证每次生效。</p>
       </details>
     </fieldset>
-    <div class="notice">首次开始翻译时，请允许 Booth 录制系统音频。翻译期间，正在播放的各应用声音会发送至火山引擎。测试连接不会采集声音。</div>
+    <div class="notice">密钥以明文保存在 <code>~/.booth/config.json</code>。翻译时，Mac 上播放的声音会发送至火山引擎。</div>
     {#if message}<p role="status" class:ok class:error={!ok}>{message}</p>{/if}
     <div class="row actions">
       <button type="button" class="outline" disabled={pending} onclick={() => submit(true)}>{pending ? '请稍候…' : '测试连接'}</button>
@@ -110,7 +114,7 @@
   h2 { font-size: 19px; margin: 0 }
   p { line-height: 1.65; margin: 10px 0 16px; color: var(--secondary); overflow-wrap: anywhere }
   .ok { color: var(--teal) }
-  fieldset { display: grid; gap: 14px; border: 0; padding: 0; margin: 0; min-width: 0 }
+  fieldset { display: grid; gap: 11px; border: 0; padding: 0; margin: 0; min-width: 0 }
   label { font-weight: 550; font-size: 13px }
   select { appearance: auto; text-align: left }
   input, select, textarea { display: block; width: 100%; margin-top: 6px; font-weight: 400; color: var(--ink);
@@ -121,7 +125,6 @@
   details[open] summary :global(svg) { transform: rotate(180deg) }
   textarea { font-family: inherit; font-size: 13px; line-height: 1.5; resize: vertical }
   #terms-hint { font-size: 12px; margin: 6px 0 0 }
-  .notice { font-size: 12px; color: var(--secondary); background: var(--soft); padding: 11px 13px;
-    border-radius: 9px; margin-top: 18px; line-height: 1.65 }
+  .notice { font-size: 12px; color: var(--secondary); margin-top: 14px; line-height: 1.65 }
   .actions { margin-top: 20px }
 </style>

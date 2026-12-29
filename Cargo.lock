@@ -245,10 +245,11 @@ dependencies = [
 
 [[package]]
 name = "booth-app"
-version = "2.0.5"
+version = "2.2.0"
 dependencies = [
  "booth-capture",
  "booth-core",
+ "objc2-app-kit",
  "serde",
  "serde_json",
  "tauri",
@@ -260,7 +261,7 @@ dependencies = [
 
 [[package]]
 name = "booth-capture"
-version = "2.0.5"
+version = "2.2.0"
 dependencies = [
  "cidre",
  "rtrb",
@@ -271,7 +272,7 @@ dependencies = [
 
 [[package]]
 name = "booth-cli"
-version = "2.0.5"
+version = "2.2.0"
 dependencies = [
  "anyhow",
  "booth-capture",
@@ -286,7 +287,7 @@ dependencies = [
 
 [[package]]
 name = "booth-core"
-version = "2.0.5"
+version = "2.2.0"
 dependencies = [
  "booth-capture",
  "booth-proto",
@@ -309,7 +310,7 @@ dependencies = [
 
 [[package]]
 name = "booth-proto"
-version = "2.0.5"
+version = "2.2.0"
 dependencies = [
  "prost",
  "prost-build",

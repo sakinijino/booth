@@ -69,11 +69,15 @@ impl ServerEvent {
             Ok(EventType::SessionStarted) => ServerEvent::SessionStarted {
                 session_id: meta.session_id,
             },
-            Ok(EventType::SessionFinished) => ServerEvent::SessionFinished,
-            Ok(EventType::SessionFailed) => ServerEvent::SessionFailed {
-                status_code: meta.status_code,
-                message: meta.message,
-            },
+            Ok(EventType::SessionFinished | EventType::SessionCanceled) => {
+                ServerEvent::SessionFinished
+            }
+            Ok(EventType::SessionFailed | EventType::ConnectionFailed) => {
+                ServerEvent::SessionFailed {
+                    status_code: meta.status_code,
+                    message: meta.message,
+                }
+            }
             Ok(EventType::TtsSentenceStart) => ServerEvent::TtsSentenceStart,
             Ok(EventType::TtsResponse) => ServerEvent::TtsChunk {
                 data: response.data,
@@ -165,6 +169,26 @@ mod tests {
             ServerEvent::from_response(r),
             ServerEvent::TtsChunk { data } if data.len() == 4
         ));
+    }
+
+    #[test]
+    fn connection_failure_reaches_the_same_retry_policy_as_a_session_failure() {
+        let mut r = response(EventType::ConnectionFailed);
+        r.response_meta = Some(ResponseMeta {
+            status_code: 45000081,
+            ..Default::default()
+        });
+        assert!(matches!(
+            ServerEvent::from_response(r),
+            ServerEvent::SessionFailed {
+                status_code: 45000081,
+                ..
+            }
+        ));
+        assert_eq!(
+            ServerEvent::from_response(response(EventType::SessionCanceled)),
+            ServerEvent::SessionFinished
+        );
     }
 
     #[test]

@@ -10,7 +10,7 @@
 
 #![cfg(target_os = "macos")]
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -34,6 +34,8 @@ pub enum PlaybackError {
 pub struct Player {
     producer: rtrb::Producer<f32>,
     ring_capacity: usize,
+    written: u64,
+    discard_before: Arc<AtomicU64>,
     volume_bits: Arc<AtomicU32>,
     device_rate: u32,
     /// Interpolation carry between pushes.
@@ -56,10 +58,12 @@ impl Player {
 
         let volume_bits = Arc::new(AtomicU32::new(volume.clamp(0.0, 1.5).to_bits()));
         let gain = volume_bits.clone();
+        let discard_before = Arc::new(AtomicU64::new(0));
+        let cutoff = discard_before.clone();
         let stream_thread = std::thread::Builder::new()
             .name("booth-playback".into())
             .spawn(move || {
-                let stream = match build_stream(gain) {
+                let stream = match build_stream(gain, cutoff) {
                     Ok((stream, producer, device_rate)) => {
                         let _ = init_tx.send(Ok((producer, device_rate)));
                         stream
@@ -82,6 +86,8 @@ impl Player {
         Ok(Self {
             producer,
             ring_capacity: device_rate as usize * RING_SECS,
+            written: 0,
+            discard_before,
             volume_bits,
             device_rate,
             resample_pos: 0.0,
@@ -110,7 +116,9 @@ impl Player {
             let frac = (pos - pos.floor()) as f32;
             let sample = a + (b - a) * frac;
             // Ring buffer full = output stalled; drop rather than block.
-            let _ = self.producer.push(sample);
+            if self.producer.push(sample).is_ok() {
+                self.written += 1;
+            }
             pos += step;
         }
         self.resample_pos = pos - pcm.len() as f64;
@@ -134,6 +142,7 @@ impl Drop for Player {
 /// Runs on the dedicated playback thread: the returned stream must stay there.
 fn build_stream(
     gain: Arc<AtomicU32>,
+    cutoff: Arc<AtomicU64>,
 ) -> Result<(cpal::Stream, rtrb::Producer<f32>, u32), PlaybackError> {
     let host = cpal::default_host();
     let device = host
@@ -148,19 +157,18 @@ fn build_stream(
         return Err(PlaybackError::Stream("输出设备格式无效".into()));
     }
 
-    let (producer, mut consumer) = rtrb::RingBuffer::<f32>::new(device_rate as usize * RING_SECS);
+    let (producer, consumer) = rtrb::RingBuffer::<f32>::new(device_rate as usize * RING_SECS);
+    let mut playback = Playback {
+        consumer,
+        consumed: 0,
+    };
 
     let stream = device
         .build_output_stream(
             &config.into(),
             move |out: &mut [f32], _| {
                 let volume = f32::from_bits(gain.load(Ordering::Relaxed));
-                for frame in out.chunks_mut(channels) {
-                    let s = (consumer.pop().unwrap_or(0.0) * volume).clamp(-1.0, 1.0);
-                    for c in frame {
-                        *c = s;
-                    }
-                }
+                playback.render(out, channels, volume, cutoff.load(Ordering::Acquire));
             },
             |e| tracing::warn!("playback stream error: {e}"),
             None,
@@ -172,6 +180,36 @@ fn build_stream(
     Ok((stream, producer, device_rate))
 }
 
+struct Playback {
+    consumer: rtrb::Consumer<f32>,
+    consumed: u64,
+}
+
+impl Playback {
+    fn render(&mut self, out: &mut [f32], channels: usize, volume: f32, cutoff: u64) {
+        // Only the consumer can drop samples. A precise cutoff preserves fresh
+        // audio even if the device was suspended across the entire reconnect.
+        if cutoff > self.consumed {
+            let Ok(stale) = self.consumer.read_chunk((cutoff - self.consumed) as usize) else {
+                out.fill(0.);
+                return;
+            };
+            stale.commit_all();
+            self.consumed = cutoff;
+        }
+        for frame in out.chunks_mut(channels) {
+            let sample = match self.consumer.pop() {
+                Ok(sample) => {
+                    self.consumed += 1;
+                    (sample * volume).clamp(-1., 1.)
+                }
+                Err(_) => 0.,
+            };
+            frame.fill(sample);
+        }
+    }
+}
+
 impl PcmSink for Player {
     fn push(&mut self, pcm: &[i16]) -> Result<(), String> {
         self.push_24k(pcm);
@@ -180,6 +218,12 @@ impl PcmSink for Player {
 
     fn is_drained(&mut self) -> bool {
         self.producer.slots() == self.ring_capacity
+    }
+
+    fn discard_speech(&mut self) {
+        self.discard_before.store(self.written, Ordering::Release);
+        self.resample_pos = 0.;
+        self.last_sample = 0.;
     }
 }
 
@@ -195,5 +239,32 @@ impl VolumeHandle {
 
     pub fn get(&self) -> f32 {
         f32::from_bits(self.0.load(Ordering::Relaxed))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reconnect_skips_only_queued_old_speech() {
+        let (mut producer, consumer) = rtrb::RingBuffer::new(4);
+        let mut playback = Playback {
+            consumer,
+            consumed: 0,
+        };
+        let mut out = [0.; 4];
+        producer.push(0.5).unwrap();
+        playback.render(&mut out, 2, 1., 0);
+        assert_eq!(out, [0.5, 0.5, 0., 0.]);
+        producer.push(0.3).unwrap();
+        producer.push(0.4).unwrap();
+        let cutoff = 3;
+        producer.push(-0.25).unwrap();
+        playback.render(&mut out, 2, 1., cutoff);
+        assert_eq!(out, [-0.25, -0.25, 0., 0.]);
+        producer.push(0.75).unwrap();
+        playback.render(&mut out, 2, 1., cutoff);
+        assert_eq!(out, [0.75, 0.75, 0., 0.]);
     }
 }
