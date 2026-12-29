@@ -9,7 +9,7 @@ on:
         description: 'Test a stable version without publishing a release'
         required: true
         type: string
-        default: v2.1.2
+        default: v2.2.0
 
 permissions: {}
 
@@ -27,6 +27,7 @@ jobs:
       name: ${{ steps.parse.outputs.name }}
       code: ${{ steps.parse.outputs.code }}
       reused_mac: ${{ steps.mac.outputs.tag }}
+      reused_android: ${{ steps.apk.outputs.tag }}
     steps:
       - id: parse
         name: Check stable version and derive Android versionCode
@@ -47,7 +48,20 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - id: apk
+        name: Verify the existing APK for an explicit macOS-only release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/reuse-android.sh
+      - if: steps.apk.outputs.tag != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Android
+          path: ${{ runner.temp }}/Booth-Android.apk
+          if-no-files-found: error
+          retention-days: 7
       - id: mac
+        if: steps.apk.outputs.tag == ''
         name: Check for an unchanged, verified Mac installer
         env:
           GH_TOKEN: ${{ github.token }}
@@ -112,6 +126,7 @@ jobs:
 
   android:
     needs: version
+    if: needs.version.outputs.reused_android == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -194,11 +209,13 @@ jobs:
           retention-days: 7
 
   publish:
-    needs: [version, macos, sign]
-    # Only an intentional Mac skip may satisfy the publish gate.
+    needs: [version, macos, android, sign]
+    # Only skip builds when version verified and uploaded the matching installer.
     if: >-
       github.event_name == 'push' && github.ref_type == 'tag' && !cancelled() &&
-      needs.version.result == 'success' && needs.sign.result == 'success' &&
+      needs.version.result == 'success' &&
+      ((needs.android.result == 'success' && needs.sign.result == 'success') ||
+       (needs.android.result == 'skipped' && needs.sign.result == 'skipped' && needs.version.outputs.reused_android != '')) &&
       (needs.macos.result == 'success' ||
        (needs.macos.result == 'skipped' && needs.version.outputs.reused_mac != ''))
     runs-on: ubuntu-24.04
@@ -216,14 +233,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REUSED_MAC: ${{ needs.version.outputs.reused_mac }}
+          REUSED_ANDROID: ${{ needs.version.outputs.reused_android }}
         run: |
           mac_tag=${REUSED_MAC:-$GITHUB_REF_NAME}
+          apk=Booth-Android.apk
+          latest=true
           note="Apple 芯片 Mac（macOS 14.2+）请下载 DMG，本地签名，未经 Apple 公证。"
           if [[ -n "$REUSED_MAC" ]]; then
-            note="本次更新 Android 版。Mac 安装包沿用 $mac_tag，已安装的用户无需更新。$note"
+            note="本次更新 Android 版。Mac 安装包沿用 ${mac_tag}，已安装的用户无需更新。$note"
+          elif [[ -n "$REUSED_ANDROID" ]]; then
+            # Existing Android clients use the Latest tag as the APK version.
+            latest=false
+            apk="$apk#$apk · $REUSED_ANDROID"
+            note="本次更新 macOS 版。Android 沿用 ${REUSED_ANDROID}，已安装的用户无需更新。$note"
           fi
           sha256sum Booth-Android.apk Booth-macOS-arm64.dmg > SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --latest="$latest" \
             --title "Booth $GITHUB_REF_NAME · macOS 与 Android 实时同传" --generate-notes \
             --notes "Android 10+ 请下载 APK。$note 实时翻译需要自己的火山引擎凭据。[使用说明](https://github.com/$GITHUB_REPOSITORY#readme)" \
-            Booth-Android.apk "Booth-macOS-arm64.dmg#Booth-macOS-arm64.dmg · $mac_tag" SHA256SUMS.txt
+            "$apk" "Booth-macOS-arm64.dmg#Booth-macOS-arm64.dmg · $mac_tag" SHA256SUMS.txt

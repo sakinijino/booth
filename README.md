@@ -5,9 +5,9 @@ Booth 为 Mac 和 Android 上播放的视频、直播和播客生成实时双语
 | 下载 | 安装 |
 | --- | --- |
 | [Android 10+ · APK](https://github.com/sakinijino/booth/releases/latest/download/Booth-Android.apk) | 在手机上打开安装包。以后可在「设置 → 版本与更新」里升级。 |
-| [Apple 芯片 Mac · macOS 14.2+](https://github.com/sakinijino/booth/releases/latest/download/Booth-macOS-arm64.dmg) | 打开 DMG，把 Booth 拖到「应用程序」。 |
+| [Apple 芯片 Mac · macOS 14.2+](https://github.com/sakinijino/booth/releases/download/v2.2.0/Booth-macOS-arm64.dmg) | 打开 DMG，把 Booth 拖到「应用程序」。 |
 
-Mac 版未经 Apple 公证。若首次打开被拦截，请先核对[下载来源](https://github.com/sakinijino/booth/releases/latest)和 [SHA-256](https://github.com/sakinijino/booth/releases/latest/download/SHA256SUMS.txt)，再按 [Apple 的说明](https://support.apple.com/zh-cn/102445)操作。
+Mac 版未经 Apple 公证。若首次打开被拦截，请先核对[下载来源](https://github.com/sakinijino/booth/releases/tag/v2.2.0)和 [SHA-256](https://github.com/sakinijino/booth/releases/download/v2.2.0/SHA256SUMS.txt)，再按 [Apple 的说明](https://support.apple.com/zh-cn/102445)操作。
 
 ## 第一次使用
 

@@ -7,8 +7,9 @@ build() {
   exit 0
 }
 
-# Compare with a published release, not the preceding commit or an unpublished tag.
-release=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest") || build "no available release"
+# macOS-only releases leave Latest pointing to the Android updater's version.
+release=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" \
+  --jq '[.[] | select(.draft == false and .prerelease == false)] | max_by(.published_at)') || build "no available release"
 stable='^v[1-9][0-9]{0,3}\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$'
 base=$(jq -er 'select(.draft == false and .prerelease == false) | .tag_name' <<<"$release") || build "no stable release"
 [[ "$base" =~ $stable ]] || build "unrecognized previous tag"

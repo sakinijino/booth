@@ -36,4 +36,5 @@
 
 - 提交前运行对应平台的 `check`。修改[共享协议](protos/)或[字幕样本](testdata/replay/)时，两端都要测。反馈问题请附系统版本、Booth 版本和复现步骤，并移除密钥、音频和私人字幕。
 - 从已验证的 `main` 推送递增的 `vX.Y.Z` 标签，[Release 工作流](.github/workflows/release.yml)会签名并发布。只改 Android 时更新 [Android 版本](android/app/build.gradle.kts)，工作流会[校验并复用 Mac 安装包](.github/reuse-macos.sh)。在 Actions 手动运行 Release 只做验证。
+- 只发 Mac 版时，更新 README 中的 Mac 版本链接，并在打标签的提交说明末尾空一行加 `Reuse-Android: v2.1.2`（换成当前 Android 版本）。工作流会校验并复用原 APK，保留 GitHub Latest 指向 Android 版本，避免手机误报升级。
 - 应用内更新依赖原签名和文件名 `Booth-Android.apk`。签名使用 GitHub 环境 `android-release` 的 `ANDROID_KEYSTORE_BASE64` 和 `ANDROID_KEYSTORE_PASSWORD`，密钥别名为 `booth`。请在仓库外备份签名文件和密码。
