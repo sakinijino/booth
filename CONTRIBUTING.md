@@ -17,6 +17,21 @@
 
 验证音频采集时，运行 `./android/gradlew -p android :audio-fixture:installDebug` 安装测试音源。在 Booth 点「检测系统音频」，切到测试音源播放。
 
+## iPhone
+
+需要 Xcode 27+ 和 iOS 27+。首次打开 Xcode 时完成组件安装，在 Settings → Accounts 登录 Apple 账户。真机调试时，连接并信任 Mac，在 iPhone 上打开「设置 → 隐私与安全性 → 开发者模式」。
+
+用 Xcode 打开 [Booth.xcodeproj](ios/Booth.xcodeproj)，选中 Booth 目标，在 Signing & Capabilities 选择自己的 Team。选择 iPhone，按 `⌘ R` 安装。若标识符已被占用，可在本机换成唯一的 Bundle Identifier。请勿提交个人签名设置或 API 密钥。
+
+```sh
+./scripts/booth ios test   # 在 Mac 上离线验证翻译流程、音频和导出
+./scripts/booth ios check  # 测试并构建未签名的 iPhone 应用
+./scripts/booth ios run    # 打开独立的 iPhone Air 模拟器，需要 iOS 27 模拟器运行时
+./scripts/booth ios ui-test  # 在同一台模拟器检查设置、双语字幕和横屏控制
+```
+
+模拟器可用于检查首页、预览和导出。iOS 27 的 [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-on-ios) 需要真机。验证时先用「仅字幕」，再打开「语音同传」，切到播放器后确认画中画和后台采集持续工作，译音没有被重复翻译。
+
 ## macOS
 
 需要 macOS 14.2+、Xcode 命令行工具、Rust、Node.js 22.18+、pnpm、protoc 和 CMake。
@@ -34,7 +49,7 @@
 
 ## 提交与发布
 
-- 提交前运行对应平台的 `check`。修改[共享协议](protos/)或[字幕样本](testdata/replay/)时，两端都要测。反馈问题请附系统版本、Booth 版本和复现步骤，并移除密钥、音频和私人字幕。
+- 提交前运行对应平台的 `check`。修改[共享协议](protos/)或[字幕样本](testdata/replay/)时，三个平台都要测。反馈问题请附系统版本、Booth 版本和复现步骤，并移除密钥、音频和私人字幕。
 - 从已验证的 `main` 推送递增的 `vX.Y.Z` 标签，[Release 工作流](.github/workflows/release.yml)会签名并发布。只改 Android 时更新 [Android 版本](android/app/build.gradle.kts)，工作流会[校验并复用 Mac 安装包](.github/reuse-macos.sh)。在 Actions 手动运行 Release 只做验证。
 - 只发 Mac 版时，更新 README 中的 Mac 版本链接，并在打标签的提交说明末尾空一行加 `Reuse-Android: v2.1.2`（换成当前 Android 版本）。工作流会校验并复用原 APK，保留 GitHub Latest 指向 Android 版本，避免手机误报升级。
 - 应用内更新依赖原签名和文件名 `Booth-Android.apk`。签名使用 GitHub 环境 `android-release` 的 `ANDROID_KEYSTORE_BASE64` 和 `ANDROID_KEYSTORE_PASSWORD`，密钥别名为 `booth`。请在仓库外备份签名文件和密码。

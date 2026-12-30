@@ -18,6 +18,9 @@ prepare_ui() {
 }
 
 case "$command_name" in
+  ios)
+    exec ./scripts/ios "${2:-build}"
+    ;;
   android)
     if [[ -z "${JAVA_HOME:-}" && -x "/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/java" ]]; then
       export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
@@ -45,7 +48,7 @@ case "$command_name" in
     prepare_ui
     ;;
   *)
-    echo "用法：scripts/booth [run|build|dev|demo|check|android]" >&2
+    echo "用法：scripts/booth [run|build|dev|demo|check|android|ios]" >&2
     exit 2
     ;;
 esac

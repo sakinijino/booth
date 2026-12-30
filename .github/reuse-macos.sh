@@ -17,7 +17,8 @@ git merge-base --is-ancestor "refs/tags/$base" HEAD || build "release is outside
 
 # New paths, shared code, replay data, build scripts or Mac metadata all trigger a build.
 git diff --quiet --no-renames "refs/tags/$base" HEAD -- . \
-  ':(exclude)android/' ':(exclude)docs/android/' ':(exclude)README.md' ':(exclude)CONTRIBUTING.md' \
+  ':(exclude)android/' ':(exclude)ios/' ':(exclude)scripts/ios' ':(exclude)docs/android/' ':(exclude)docs/ios/' \
+  ':(exclude)README.md' ':(exclude)CONTRIBUTING.md' \
   ':(exclude).github/reuse-macos.sh' ':(exclude).github/workflows/release.yml' \
   || build "desktop inputs changed"
 

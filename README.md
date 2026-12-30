@@ -7,6 +7,8 @@ Booth 为 Mac 和 Android 上播放的视频、直播和播客生成实时双语
 | [Android 10+ · APK](https://github.com/sakinijino/booth/releases/latest/download/Booth-Android.apk) | 在手机上打开安装包。以后可在「设置 → 版本与更新」里升级。 |
 | [Apple 芯片 Mac · macOS 14.2+](https://github.com/sakinijino/booth/releases/download/v2.2.0/Booth-macOS-arm64.dmg) | 打开 DMG，把 Booth 拖到「应用程序」。 |
 
+[iPhone 版](#iphone)支持 iOS 27 及以上系统，目前需要用 Xcode 安装。
+
 Mac 版未经 Apple 公证。若首次打开被拦截，请先核对[下载来源](https://github.com/sakinijino/booth/releases/tag/v2.2.0)和 [SHA-256](https://github.com/sakinijino/booth/releases/download/v2.2.0/SHA256SUMS.txt)，再按 [Apple 的说明](https://support.apple.com/zh-cn/102445)操作。
 
 ## 第一次使用
@@ -31,6 +33,16 @@ Mac 版未经 Apple 公证。若首次打开被拦截，请先核对[下载来�
   <img src="docs/android/overlay.png" width="31%" alt="播放时的双语字幕条">
 </p>
 
+### iPhone
+
+用 Xcode [安装开发版](CONTRIBUTING.md#iphone)后，可以直接点「字幕预览」。模拟器可看双语字幕，跨应用翻译和画中画需要真机。
+
+1. 配置翻译服务，点「开始翻译」，在系统提示里允许共享整个屏幕。Booth 默认暂停，方便先选好语言和音量。
+2. 点「画中画」，切到视频 App，再用画中画的播放键开始翻译。播放和暂停只控制 Booth，视频由原播放器控制。
+3. 回到 Booth 调整设置、结束翻译或导出字幕。跨应用音频和后台画中画仍待真机验证，受保护的视频可能没有声音。
+
+iPhone Air 模拟器截图 · [首页](docs/ios/home.png) · [双语预览](docs/ios/preview.png) · [横屏字幕](docs/ios/landscape.png)
+
 ### macOS
 
 1. 在底栏选语言和「语音同传」或「仅字幕」，点「开始翻译」并允许录制系统音频。点扬声器可调译音、保留原声。
@@ -47,6 +59,6 @@ Mac 版未经 Apple 公证。若首次打开被拦截，请先核对[下载来�
 
 **如何保留字幕？** 字幕只在内存中保存。退出、更新或开始下一次翻译前，请导出 TXT、SRT 或 JSON。
 
-**哪些数据会发送出去？** 实时翻译会把系统播放的音频发送给火山引擎。英译中还会发送你填写的术语，测试连接时也会发送。Android 不采集麦克风声音或屏幕画面。凭据在 Android 上加密保存，在 Mac 上以明文保存在 `~/.booth/config.json`。
+**哪些数据会发送出去？** 实时翻译会把系统播放的音频发送给火山引擎。英译中还会发送你填写的术语，测试连接时也会发送。Android 和 iPhone 版只接收系统音频，不采集麦克风声音或屏幕画面。凭据在 Android 上加密保存，在 iPhone 上存入本机钥匙串，在 Mac 上以明文保存在 `~/.booth/config.json`。
 
 [版本记录](https://github.com/sakinijino/booth/releases) · [反馈问题](https://github.com/sakinijino/booth/issues) · [构建与测试](CONTRIBUTING.md)

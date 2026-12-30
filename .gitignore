@@ -27,3 +27,12 @@ __pycache__/
 .pytest_cache/
 .coverage
 htmlcov/
+
+# Xcode build products and local signing
+/ios/.build/
+/ios/.swiftpm/
+/ios/DerivedData/
+xcuserdata/
+*.xcuserstate
+*.mobileprovision
+*.xcconfig

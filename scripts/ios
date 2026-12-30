@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Limit build parallelism on laptops also running Android Studio.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+project=ios/Booth.xcodeproj
+out="$PWD/dist/ios/DerivedData"
+
+case "$1" in
+  open) exec open "$project" ;;
+  test|check|build|run|ui-test) ;;
+  *) echo "用法：scripts/booth ios [open|test|check|build|run|ui-test]" >&2; exit 2 ;;
+esac
+
+if [[ "$1" == test || "$1" == check ]]; then
+  # The standalone tools put Swift Testing macros in a separate folder.
+  standalone=/Library/Developer/CommandLineTools
+  if [[ -d "$standalone/usr/lib/swift/host/plugins/testing" ]] &&
+      ! xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1; then
+    DEVELOPER_DIR="$standalone" swift test --package-path ios --jobs 2 \
+      -Xswiftc -plugin-path -Xswiftc "$standalone/usr/lib/swift/host/plugins/testing"
+  else
+    swift test --package-path ios --jobs 2
+  fi
+  if [[ "$1" == test ]]; then exit 0; fi
+fi
+
+if ! xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1; then
+  echo "请先打开 Xcode 27 或更高版本，完成首次启动并安装 iOS 支持。" >&2
+  exit 1
+fi
+build=(xcodebuild -project "$project" -scheme Booth -configuration Debug -jobs 2 -derivedDataPath "$out")
+if [[ "$1" != run && "$1" != ui-test ]]; then
+  exec "${build[@]}" -destination "generic/platform=iOS" CODE_SIGNING_ALLOWED=NO build
+fi
+
+# Use a dedicated simulator. Never erase or shut down other projects' devices.
+device="$(xcrun simctl list devices available | awk -F '[()]' '/^ *Booth iPhone Air \(/ && !found {print $2; found=1}')"
+if [[ -z "$device" ]]; then
+  device="$(xcrun simctl create 'Booth iPhone Air' com.apple.CoreSimulator.SimDeviceType.iPhone-Air)" || {
+    echo "请在 Xcode 的 Settings → Components 安装 iOS 27 模拟器。" >&2
+    exit 1
+  }
+fi
+if [[ "$1" == ui-test ]]; then
+  exec "${build[@]}" -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO test
+fi
+"${build[@]}" -destination "platform=iOS Simulator,id=$device" build
+xcrun simctl bootstatus "$device" -b
+open -a Simulator --args -CurrentDeviceUDID "$device"
+xcrun simctl install "$device" "$out/Build/Products/Debug-iphonesimulator/Booth.app"
+xcrun simctl launch "$device" com.sakinijino.booth.ios
