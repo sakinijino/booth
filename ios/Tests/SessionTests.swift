@@ -41,6 +41,32 @@ struct SessionTests {
         #expect(!model.busy && !model.active && socket.sent.isEmpty)
     }
 
+    @Test func deletingCredentialsPreservesPreferencesAndCaptions() async throws {
+        let socket = TestSocket()
+        let model = try configured(socket)
+        var config = model.config
+        config.singleKey = false
+        config.appKey = "test-app"
+        config.accessKey = "test-access"
+        config.enZhTerms = "Booth"
+        config.source = "ja"
+        config.theme = "dark"
+        try model.save(config)
+        try await translateOne(model, socket)
+        #expect(throws: ASTError.self) { try model.deleteCredentials() }
+        #expect(model.config == config)
+        model.togglePause()
+        model.stop()
+
+        let entries = model.entries
+        try model.deleteCredentials()
+        #expect(model.config == config.preferences)
+        #expect(!model.config.ready)
+        #expect(model.entries == entries)
+        model.start()
+        #expect(model.showSetup && !model.busy)
+    }
+
     @Test func previewAndCancelKeepUnexportedHistory() async throws {
         let socket = TestSocket()
         let model = try configured(socket)

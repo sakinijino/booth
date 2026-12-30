@@ -20,6 +20,7 @@ git diff --quiet --no-renames "refs/tags/$base" HEAD -- . \
   ':(exclude)android/' ':(exclude)ios/' ':(exclude)scripts/ios' ':(exclude)docs/android/' ':(exclude)docs/ios/' \
   ':(exclude)README.md' ':(exclude)CONTRIBUTING.md' \
   ':(exclude).github/reuse-macos.sh' ':(exclude).github/workflows/release.yml' \
+  ':(exclude).github/workflows/testflight.yml' ':(exclude).github/testflight/' \
   || build "desktop inputs changed"
 
 dmg=Booth-macOS-arm64.dmg

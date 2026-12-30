@@ -43,6 +43,13 @@ enum SettingsStore {
         try JSONEncoder().encode(config.preferences).write(to: file, options: [.atomic, .completeFileProtection])
     }
 
+    static func deleteCredentials() throws {
+        let status = SecItemDelete(query as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw ASTError("无法删除凭据和术语，请解锁设备后重试。")
+        }
+    }
+
     static func save(_ config: BoothConfig) throws {
         let secrets = Secrets(apiKey: config.apiKey, appKey: config.appKey, accessKey: config.accessKey,
                               enZhTerms: config.enZhTerms)

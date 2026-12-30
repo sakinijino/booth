@@ -41,6 +41,8 @@ Mac 版未经 Apple 公证。若首次打开被拦截，请先核对[下载来�
 2. 点「画中画」，切到视频 App，再用画中画的播放键开始翻译。播放和暂停只控制 Booth，视频由原播放器控制。
 3. 回到 Booth 调整设置、结束翻译或导出字幕。跨应用音频和后台画中画仍待真机验证，受保护的视频可能没有声音。
 
+每人使用自己的火山引擎凭据，可在「翻译服务设置」里删除本机凭据和术语。[iPhone 版隐私说明](docs/ios/privacy.md)
+
 iPhone Air 模拟器截图 · [首页](docs/ios/home.png) · [双语预览](docs/ios/preview.png) · [横屏字幕](docs/ios/landscape.png)
 
 ### macOS

@@ -8,6 +8,7 @@ struct ServiceSettingsView: View {
     @State private var testTask: Task<Void, Never>?
     @State private var failure: String?
     @State private var verified = false
+    @State private var confirmDeletion = false
 
     private enum Field { case api, app, access, resource, terms }
 
@@ -46,7 +47,7 @@ struct ServiceSettingsView: View {
                 } header: {
                     Text("火山引擎 · 语音同传 2.0")
                 } footer: {
-                    Text("凭据保存在这台设备的钥匙串中。粘贴时请只填写对应的值，避免带上字段名。")
+                    Text("请使用自己的火山引擎凭据。Booth 将凭据和术语保存在本机钥匙串中。")
                 }
                 .listRowBackground(Ink.surface)
 
@@ -58,14 +59,24 @@ struct ServiceSettingsView: View {
                             .autocorrectionDisabled()
                             .accessibilityLabel("英译中术语")
                             .focused($focus, equals: .terms)
-                        Text("每行填写一个热词或「原词 = 译文」，最多 1000 条。英译中时，测试连接和实时翻译都会将术语发送至火山引擎。")
+                        Text("每行填写一个热词或「原词 = 译文」，最多 1000 条。")
                             .font(.footnote)
                             .foregroundStyle(Ink.secondary)
                     }
                 } footer: {
-                    Text("测试连接不会采集声音。实时翻译会将播放音频发送至火山引擎，可能产生服务费用。")
+                    Text("测试连接和实时翻译都会将凭据发给火山引擎验证，英译中时也会发送术语。仅实时翻译会发送系统播放的声音，用于生成字幕和译音，可能产生服务费用。")
                 }
                 .listRowBackground(Ink.surface)
+
+                if model.config != model.config.preferences {
+                    Section {
+                        Button("删除本机凭据和术语", role: .destructive) {
+                            focus = nil
+                            confirmDeletion = true
+                        }
+                    }
+                    .listRowBackground(Ink.surface)
+                }
             }
             .disabled(testTask != nil)
             .scrollDismissesKeyboard(.interactively)
@@ -86,6 +97,20 @@ struct ServiceSettingsView: View {
             .onChange(of: draft) {
                 failure = nil
                 verified = false
+            }
+            .alert("删除本机凭据和术语？", isPresented: $confirmDeletion) {
+                Button("取消", role: .cancel) {}
+                Button("删除", role: .destructive) {
+                    do {
+                        try model.deleteCredentials()
+                        draft = model.config
+                        dismiss()
+                    } catch {
+                        failure = error.localizedDescription
+                    }
+                }
+            } message: {
+                Text("将从本机钥匙串删除两种鉴权方式的凭据和全部术语。字幕、语言和外观设置会保留。")
             }
             .onDisappear { testTask?.cancel() }
         }
@@ -193,6 +218,9 @@ struct BoothAbout: View {
                     }
                     .padding(20)
                     .boothCard()
+                    Link("隐私说明", destination: URL(string: "https://github.com/sakinijino/booth/blob/main/docs/ios/privacy.md")!)
+                        .foregroundStyle(Ink.teal)
+                        .frame(minHeight: 44)
                 }
                 .padding(20)
             }

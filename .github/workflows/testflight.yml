@@ -1,0 +1,127 @@
+name: TestFlight
+
+on:
+  push:
+    tags: ['v*.*.*', 'ios-v*.*.*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'iOS version (leave blank for the Xcode project version)'
+        required: false
+        type: string
+      upload:
+        description: 'Cloud-sign and upload to App Store Connect'
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  archive:
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    runs-on: xcode-27
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.info.outputs.version }}
+      build: ${{ steps.info.outputs.build }}
+      sha256: ${{ steps.info.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: info
+        name: Test and verify the iPhone archive
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+            echo "::error::TestFlight only accepts commits from main"
+            exit 1
+          }
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            VERSION="${GITHUB_REF_NAME#ios-}"
+            VERSION="${VERSION#v}"
+          elif [[ -z "$VERSION" ]]; then
+            VERSION=$(sed -n 's/^[[:space:]]*MARKETING_VERSION = \([0-9.]*\);/\1/p' ios/Booth.xcodeproj/project.pbxproj | sort -u)
+          fi
+          build="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
+          bash .github/testflight/archive.sh "$RUNNER_TEMP/ios" "$VERSION" "$build"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(shasum -a 256 "$RUNNER_TEMP/ios/Booth.zip" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+          echo "Verified iPhone archive for Booth $VERSION ($build)." >> "$GITHUB_STEP_SUMMARY"
+      - if: github.event_name == 'push' || inputs.upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-archive-${{ steps.info.outputs.build }}
+          path: ${{ runner.temp }}/ios/Booth.zip
+          if-no-files-found: error
+          retention-days: 1
+      - if: github.event_name == 'workflow_dispatch' && !inputs.upload
+        run: echo "Verification only. No signing credentials used or build uploaded." >> "$GITHUB_STEP_SUMMARY"
+
+  # A clean runner signs the exact archive. No checkout, project build or test here.
+  upload:
+    if: github.event_name == 'push' || inputs.upload
+    needs: archive
+    runs-on: xcode-27
+    timeout-minutes: 25
+    environment: ios-testflight
+    concurrency:
+      group: booth-testflight-upload
+      cancel-in-progress: false
+    env:
+      VERSION: ${{ needs.archive.outputs.version }}
+      BUILD: ${{ needs.archive.outputs.build }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ios-archive-${{ needs.archive.outputs.build }}
+      - name: Verify archive and app identity
+        env:
+          EXPECTED_SHA: ${{ needs.archive.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          echo "$EXPECTED_SHA  Booth.zip" | shasum -a 256 -c -
+          ditto -x -k Booth.zip "$RUNNER_TEMP"
+          app="$RUNNER_TEMP/Booth.xcarchive/Products/Applications/Booth.app"
+          test "$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")" = com.sakinijino.booth.ios
+          test "$(plutil -extract CFBundleShortVersionString raw -o - "$app/Info.plist")" = "$VERSION"
+          test "$(plutil -extract CFBundleVersion raw -o - "$app/Info.plist")" = "$BUILD"
+      - name: Sign with Apple and upload for TestFlight processing
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [[ ! "$APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ || ! "$ASC_KEY_ID" =~ ^[A-Z0-9]{10}$ ||
+                ! "$ASC_ISSUER_ID" =~ ^[a-fA-F0-9-]{36}$ || -z "$ASC_PRIVATE_KEY" ]]; then
+            echo "::error::Configure the Apple team and App Store Connect team key in ios-testflight (see CONTRIBUTING.md)."
+            exit 1
+          fi
+          dir=$(mktemp -d "$RUNNER_TEMP/booth-sign.XXXXXXXX")
+          key="$dir/AuthKey_$ASC_KEY_ID.p8"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$ASC_PRIVATE_KEY" > "$key"
+          unset ASC_PRIVATE_KEY
+          openssl pkey -in "$key" -noout -passin pass:
+          plist="$dir/ExportOptions.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert method -string app-store-connect "$plist"
+          plutil -insert destination -string upload "$plist"
+          plutil -insert signingStyle -string automatic "$plist"
+          plutil -insert teamID -string "$APPLE_TEAM_ID" "$plist"
+          plutil -insert manageAppVersionAndBuildNumber -bool true "$plist"
+          plutil -insert testFlightInternalTestingOnly -bool false "$plist"
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Booth.xcarchive" \
+            -exportPath "$dir/export" -exportOptionsPlist "$plist" \
+            -allowProvisioningUpdates -authenticationKeyPath "$key" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          echo "Uploaded Booth $VERSION for Apple processing. Check external beta review in [App Store Connect](https://appstoreconnect.apple.com/apps)." >> "$GITHUB_STEP_SUMMARY"

@@ -17,6 +17,9 @@ ui/dist/
 /events.jsonl
 /translation.wav
 *.p12
+*.p8
+*.xcarchive/
+*.ipa
 *.pass
 *.jks
 *.keystore

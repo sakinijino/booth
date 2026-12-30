@@ -47,6 +47,7 @@ enum SettingsStore {
     static func load() throws -> BoothConfig { BoothConfig() }
     static func save(_ config: BoothConfig) throws {}
     static func savePreferences(_ config: BoothConfig) throws {}
+    static func deleteCredentials() throws {}
 }
 
 enum PlaybackSession {

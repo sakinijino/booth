@@ -349,6 +349,13 @@ final class BoothModel: ObservableObject {
         notify("设置已保存")
     }
 
+    func deleteCredentials() throws {
+        guard phase == .idle else { throw ASTError("请先结束当前会话。") }
+        try SettingsStore.deleteCredentials()
+        config = config.preferences
+        notify("已删除本机凭据和术语")
+    }
+
     private func resetHistory() {
         session = UUID()
         captions = Captions()

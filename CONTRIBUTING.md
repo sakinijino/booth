@@ -32,6 +32,15 @@
 
 模拟器可用于检查首页、预览和导出。iOS 27 的 [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-on-ios) 需要真机。验证时先用「仅字幕」，再打开「语音同传」，切到播放器后确认画中画和后台采集持续工作，译音没有被重复翻译。
 
+### TestFlight
+
+[TestFlight 工作流](.github/workflows/testflight.yml)和 Android、Mac 的 Release 独立运行。
+
+- 从 `main` 手动运行时，默认只测试和归档。勾选 `upload` 才会签名上传。版本留空时沿用 Xcode 工程版本。
+- 给 `main` 历史中的提交打 `ios-vX.Y.Z` 标签只上传 iPhone 版。打 `vX.Y.Z` 标签则三个平台分别执行发布。iPhone 上传后仍需等待 Apple 处理和[外部测试审核](https://developer.apple.com/help/app-store-connect/test-a-beta-version/invite-external-testers/)。
+
+首次发布先在 App Store Connect 创建 `com.sakinijino.booth.ios` 对应的 App。仅在受保护的 GitHub 环境 `ios-testflight` 保存 `APPLE_TEAM_ID`、`ASC_ISSUER_ID`、`ASC_KEY_ID`、`ASC_PRIVATE_KEY`（完整的多行 `.p8` 内容）。使用具有云签名和上传权限的专用[团队 API 密钥](https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api)。团队密钥的权限可能覆盖其他 App，须限制发布分支和标签。构建与上传都不使用火山密钥。
+
 ## macOS
 
 需要 macOS 14.2+、Xcode 命令行工具、Rust、Node.js 22.18+、pnpm、protoc 和 CMake。
