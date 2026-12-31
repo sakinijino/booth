@@ -19,7 +19,8 @@ prepare_ui() {
 
 case "$command_name" in
   ios)
-    exec ./scripts/ios "${2:-build}"
+    shift
+    exec ./scripts/ios "$@"
     ;;
   android)
     if [[ -z "${JAVA_HOME:-}" && -x "/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/java" ]]; then

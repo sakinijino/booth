@@ -1,31 +1,26 @@
 # Booth
 
-Booth 为 Mac 和 Android 上播放的视频、直播和播客生成实时双语字幕，也能把译文读给你听。
+Booth 为 Android、macOS 和 iPhone 上播放的视频、直播和播客生成实时双语字幕，也能把译文读给你听。支持英译中、日译中等语言组合。
 
-| 下载 | 安装 |
-| --- | --- |
-| [Android 10+ · APK](https://github.com/sakinijino/booth/releases/latest/download/Booth-Android.apk) | 在手机上打开安装包。以后可在「设置 → 版本与更新」里升级。 |
-| [Apple 芯片 Mac · macOS 14.2+](https://github.com/sakinijino/booth/releases/download/v2.2.0/Booth-macOS-arm64.dmg) | 打开 DMG，把 Booth 拖到「应用程序」。 |
-
-[iPhone 版](#iphone)支持 iOS 27 及以上系统，目前需要用 Xcode 安装。
-
-Mac 版未经 Apple 公证。若首次打开被拦截，请先核对[下载来源](https://github.com/sakinijino/booth/releases/tag/v2.2.0)和 [SHA-256](https://github.com/sakinijino/booth/releases/download/v2.2.0/SHA256SUMS.txt)，再按 [Apple 的说明](https://support.apple.com/zh-cn/102445)操作。
+| 平台 | 获取方式 | 状态 |
+| --- | --- | --- |
+| [Android](#android) 10+ | [下载 APK](https://github.com/sakinijino/booth/releases/latest/download/Booth-Android.apk) | 正式版 |
+| [macOS](#macos) 14.2+ · Apple 芯片 | [下载 DMG](https://github.com/sakinijino/booth/releases/download/v2.2.0/Booth-macOS-arm64.dmg) | 正式版 |
+| [iPhone](#iphone) · iOS 27+ | [在 Mac 上用 Xcode 安装](CONTRIBUTING.md#iphone) | 实验版 |
 
 ## 第一次使用
 
-想先看效果？点齿轮里的「字幕预览」，无需密钥，也不会录音。
+想先看效果？打开齿轮菜单里的**「字幕预览」**。预览使用内置样本，无需密钥，也不会采集声音。
 
-实时翻译需要开通[火山引擎同声传译](https://docs.volcengine.com/docs/doubao-voice/simultaneous-interpretation?lang=zh)，可能产生费用。
-
-点「配置翻译服务」，填入 API Key（旧版凭据选 App Key + Access Key），保留默认资源 ID。点「测试连接」，成功后保存。
+**实时翻译**需要自己的[火山引擎同声传译](https://docs.volcengine.com/docs/doubao-voice/simultaneous-interpretation?lang=zh)账户，使用时可能产生费用。点「配置翻译服务」，填入 API Key（旧版凭据选 App Key + Access Key），保留默认资源 ID。点「测试连接」，成功后保存。
 
 ### Android
 
-1. 点底部的「开始翻译」，按提示允许悬浮窗、录音和屏幕共享。
-2. 浮窗出现后，Booth 退到后台。**翻译默认暂停，设置已展开**。选好语言和音量，打开视频，点浮窗左侧的播放键。
-3. 轻点字幕调整设置，长按缩成悬浮球。想跟随视频暂停和继续，可开启「联动播放器」。在浮窗里手动暂停后，需要再点播放键。
+1. 在手机上打开 APK 安装。以后可在「设置 → 版本与更新」里升级。
+2. 点底部的「开始翻译」，按提示允许悬浮窗、录音和屏幕共享。
+3. 浮窗默认暂停，设置已展开。选好语言和音量，打开视频，点浮窗左侧的播放键。轻点字幕调整设置，长按缩成悬浮球。
 
-断网时会保留最后一句字幕。网络恢复后从当前播放位置继续，跳过断网期间的音频。
+打开「联动播放器」后，翻译会跟随视频暂停和继续。手动暂停翻译后，需要再点浮窗播放键。断网时保留最后一句字幕，联网后从当前播放位置继续。
 
 <p>
   <img src="docs/android/home.png" width="31%" alt="首页底部的开始翻译按钮">
@@ -33,19 +28,9 @@ Mac 版未经 Apple 公证。若首次打开被拦截，请先核对[下载来�
   <img src="docs/android/overlay.png" width="31%" alt="播放时的双语字幕条">
 </p>
 
-### iPhone
-
-用 Xcode [安装开发版](CONTRIBUTING.md#iphone)后，可以直接点「字幕预览」。模拟器可看双语字幕，跨应用翻译和画中画需要真机。
-
-1. 配置翻译服务，点「开始翻译」，在系统提示里允许共享整个屏幕。Booth 默认暂停，方便先选好语言和音量。
-2. 点「画中画」，切到视频 App，再用画中画的播放键开始翻译。播放和暂停只控制 Booth，视频由原播放器控制。
-3. 回到 Booth 调整设置、结束翻译或导出字幕。跨应用音频和后台画中画仍待真机验证，受保护的视频可能没有声音。
-
-每人使用自己的火山引擎凭据，可在「翻译服务设置」里删除本机凭据和术语。[iPhone 版隐私说明](docs/ios/privacy.md)
-
-iPhone Air 模拟器截图 · [首页](docs/ios/home.png) · [双语预览](docs/ios/preview.png) · [横屏字幕](docs/ios/landscape.png)
-
 ### macOS
+
+打开 DMG，把 Booth 拖到「应用程序」。Mac 版未经 Apple 公证。若首次打开被拦截，请先核对[下载来源](https://github.com/sakinijino/booth/releases/tag/v2.2.0)和 [SHA-256](https://github.com/sakinijino/booth/releases/download/v2.2.0/SHA256SUMS.txt)，再按 [Apple 的说明](https://support.apple.com/zh-cn/102445)操作。
 
 1. 在底栏选语言和「语音同传」或「仅字幕」，点「开始翻译」并允许录制系统音频。点扬声器可调译音、保留原声。
 2. 看视频时，打开「浮动字幕」再切回播放器。鼠标移到字幕上就能暂停翻译、调音量和字号。菜单栏也能控制翻译。
@@ -54,6 +39,20 @@ iPhone Air 模拟器截图 · [首页](docs/ios/home.png) · [双语预览](docs
 在主窗口按 `⌘ Enter` 开始、暂停或继续，`⇧ ⌘ Enter` 结束，`⇧ ⌘ P` 开关浮动字幕。
 
 ![Mac 版双语字幕](docs/booth.png)
+
+### iPhone
+
+实验版需要在 Mac 上[用 Xcode 自行安装](CONTRIBUTING.md#iphone)。免费 Apple 账户可以在自己的 iPhone 上测试，签名有效期为 7 天。首次配置后，连接手机，在仓库根目录运行 `./scripts/booth ios install` 就能重新签名并安装当前代码。
+
+1. 点「开始翻译」，按提示允许共享整个屏幕。翻译默认暂停，先选好语言和音量。
+2. 点「画中画」，切到视频 App，再用画中画的播放键开始翻译。这个按键只控制 Booth，视频仍由原播放器控制。
+3. 回到 Booth 调整设置、结束翻译或导出字幕。要删除本机凭据和术语，请打开「翻译服务设置」。
+
+跨应用音频和后台画中画仍待真机验证。下图是 iPhone Air 模拟器中的横屏字幕预览。
+
+![iPhone 横屏双语字幕预览](docs/ios/landscape.png)
+
+[首页截图](docs/ios/home.png) · [竖屏预览](docs/ios/preview.png) · [iPhone 版隐私说明](docs/ios/privacy.md)
 
 ## 常见问题
 

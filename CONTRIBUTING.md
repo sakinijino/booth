@@ -19,27 +19,52 @@
 
 ## iPhone
 
-需要 Xcode 27+ 和 iOS 27+。首次打开 Xcode 时完成组件安装，在 Settings → Accounts 登录 Apple 账户。真机调试时，连接并信任 Mac，在 iPhone 上打开「设置 → 隐私与安全性 → 开发者模式」。
+在自己的 iPhone 上安装需要 Mac、Xcode 27+ 和 iOS 27+。[免费 Apple 账户](https://developer.apple.com/cn/help/account/basics/about-your-developer-account/)即可，不需要付费会员。
 
-用 Xcode 打开 [Booth.xcodeproj](ios/Booth.xcodeproj)，选中 Booth 目标，在 Signing & Capabilities 选择自己的 Team。选择 iPhone，按 `⌘ R` 安装。若标识符已被占用，可在本机换成唯一的 Bundle Identifier。请勿提交个人签名设置或 API 密钥。
+### 首次安装
+
+1. 在 Mac 上[下载源码](https://github.com/sakinijino/booth/archive/refs/heads/main.zip)并解压，或克隆仓库。打开 Xcode 完成 iOS 组件安装，在 Settings → Apple Accounts 登录自己的 Apple 账户。
+2. 用数据线连接 iPhone，解锁并信任 Mac。在手机「设置 → 隐私与安全性」打开[开发者模式](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device)，按提示重启并确认。
+3. 打开 `ios/Booth.xcodeproj`，在 Targets 中选 **Booth**，进入 **Signing & Capabilities**。保留自动签名，选择自己的 **Personal Team**。把 Bundle Identifier 换成自己独有的值，例如 `com.yourname.booth`（替换 `yourname`）。
+4. 选中自己的 iPhone，按 `⌘ R` 首次运行。可先用「字幕预览」确认安装成功。
+
+### 续签或更新
+
+免费账户的签名 7 天后过期。续签时连接并解锁 iPhone，在 Mac 终端进入包含 `scripts` 的仓库目录，运行以下命令。要安装新版，请先更新本地源码，保留原来的 Team 和 Bundle Identifier。
 
 ```sh
-./scripts/booth ios test   # 在 Mac 上离线验证翻译流程、音频和导出
-./scripts/booth ios check  # 测试并构建未签名的 iPhone 应用
-./scripts/booth ios run    # 打开独立的 iPhone Air 模拟器，需要 iOS 27 模拟器运行时
+./scripts/booth ios install
+```
+
+如果同时连接多台 iPhone，按提示用 `BOOTH_IOS_DEVICE=设备标识 ./scripts/booth ios install` 指定一台。
+
+Xcode 选择团队会修改工程文件，请勿提交个人签名设置。只用命令行安装时，也可以把 `DEVELOPMENT_TEAM` 和 `PRODUCT_BUNDLE_IDENTIFIER` 写进本机的 `ios/Local.xcconfig`，该文件已被 Git 忽略。
+
+### 开发与测试
+
+```sh
+./scripts/booth ios test     # 在 Mac 上离线验证翻译流程、音频和导出
+./scripts/booth ios check    # 测试并构建未签名的 iPhone 应用
+./scripts/booth ios run      # 打开独立的 iPhone Air 模拟器，需要 iOS 27 模拟器运行时
 ./scripts/booth ios ui-test  # 在同一台模拟器检查设置、双语字幕和横屏控制
 ```
 
 模拟器可用于检查首页、预览和导出。iOS 27 的 [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-on-ios) 需要真机。验证时先用「仅字幕」，再打开「语音同传」，切到播放器后确认画中画和后台采集持续工作，译音没有被重复翻译。
 
-### TestFlight
+### GitHub Actions
 
-[TestFlight 工作流](.github/workflows/testflight.yml)和 Android、Mac 的 Release 独立运行。
+[iOS 工作流](.github/workflows/testflight.yml)在 `main` 和面向它的 PR 中检查 iOS、构建脚本、共享协议和字幕样本的改动。自动运行只做测试和未签名归档，不上传安装包。发布标签不会触发这个工作流。
 
-- 从 `main` 手动运行时，默认只测试和归档。勾选 `upload` 才会签名上传。版本留空时沿用 Xcode 工程版本。
-- 给 `main` 历史中的提交打 `ios-vX.Y.Z` 标签只上传 iPhone 版。打 `vX.Y.Z` 标签则三个平台分别执行发布。iPhone 上传后仍需等待 Apple 处理和[外部测试审核](https://developer.apple.com/help/app-store-connect/test-a-beta-version/invite-external-testers/)。
+修改安装脚本后，可用 `bash .github/testflight/check-install.sh` 模拟设备选择、签名和安装，无需连接真机。
 
-首次发布先在 App Store Connect 创建 `com.sakinijino.booth.ios` 对应的 App。仅在受保护的 GitHub 环境 `ios-testflight` 保存 `APPLE_TEAM_ID`、`ASC_ISSUER_ID`、`ASC_KEY_ID`、`ASC_PRIVATE_KEY`（完整的多行 `.p8` 内容）。使用具有云签名和上传权限的专用[团队 API 密钥](https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api)。团队密钥的权限可能覆盖其他 App，须限制发布分支和标签。构建与上传都不使用火山密钥。
+<details>
+<summary>维护者可选的 TestFlight 发布步骤</summary>
+
+1. 开通付费会员，在 App Store Connect 创建 `com.sakinijino.booth.ios` 对应的 App。
+2. 仅在受保护的 GitHub 环境 `ios-testflight` 保存 `APPLE_TEAM_ID`、`ASC_ISSUER_ID`、`ASC_KEY_ID`、`ASC_PRIVATE_KEY`（完整的多行 `.p8` 内容）。使用具有云签名和上传权限的专用[团队 API 密钥](https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api)。团队密钥可能覆盖其他 App，须限制可访问此环境的分支和标签。
+3. 在 Actions → iOS → Run workflow 中选择 `main`，勾选 `upload` 才会签名并上传。版本留空时沿用工程版本。上传后等待 Apple 处理和[外部测试审核](https://developer.apple.com/help/app-store-connect/test-a-beta-version/invite-external-testers/)。
+
+</details>
 
 ## macOS
 

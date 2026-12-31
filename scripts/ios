@@ -5,10 +5,19 @@ cd "$(dirname "$0")/.."
 project=ios/Booth.xcodeproj
 out="$PWD/dist/ios/DerivedData"
 
+usage="用法：scripts/booth ios [open|test|check|build|install|run|ui-test]"
+if (( $# == 0 )); then set -- build; fi
+if (( $# > 1 )); then
+  echo "$usage" >&2
+  echo "指定真机请用 BOOTH_IOS_DEVICE=设备标识 ./scripts/booth ios install" >&2
+  exit 2
+fi
 case "$1" in
+  -h|--help|help) echo "$usage"; exit 0 ;;
   open) exec open "$project" ;;
+  install) out="$PWD/dist/ios/Device" ;;
   test|check|build|run|ui-test) ;;
-  *) echo "用法：scripts/booth ios [open|test|check|build|run|ui-test]" >&2; exit 2 ;;
+  *) echo "$usage" >&2; exit 2 ;;
 esac
 
 if [[ "$1" == test || "$1" == check ]]; then
@@ -29,6 +38,48 @@ if ! xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1; then
   exit 1
 fi
 build=(xcodebuild -project "$project" -scheme Booth -configuration Debug -jobs 2 -derivedDataPath "$out")
+if [[ "$1" == install ]]; then
+  # CoreDevice also remembers disconnected devices and lists simulators.
+  inventory=$(mktemp)
+  trap 'rm -f "$inventory"' EXIT
+  xcrun devicectl list devices --quiet --timeout 15 --json-output "$inventory" \
+    --filter "State BEGINSWITH 'available' OR State BEGINSWITH 'connected'"
+  phones=$(jq -r '
+    .result.devices[] | (.properties.hardware // .hardwareProperties)
+    | select(.deviceType == "iPhone" and .reality == "physical" and .udid)
+    | [.udid, .marketingName // .deviceType] | @tsv
+  ' "$inventory")
+  if [[ -z "$phones" ]]; then
+    echo "未找到可用的 iPhone。请连接并解锁手机，信任这台 Mac，在 Xcode 中完成配对并开启开发者模式。" >&2
+    exit 1
+  fi
+  devices=$(cut -f1 <<< "$phones")
+  device=${BOOTH_IOS_DEVICE:-}
+  if [[ -z "$device" && "$devices" != *$'\n'* ]]; then
+    device=$devices
+  fi
+  if [[ ! "$device" =~ ^[A-Fa-f0-9-]+$ ]] || ! grep -Fxq -- "$device" <<< "$devices"; then
+    echo "请从以下 iPhone 中选择一台，用 BOOTH_IOS_DEVICE=设备标识 ./scripts/booth ios install 指定。" >&2
+    echo "$phones" >&2
+    exit 1
+  fi
+
+  if [[ -f ios/Local.xcconfig ]]; then
+    build+=(-xcconfig "$PWD/ios/Local.xcconfig")
+  fi
+  build+=(-destination "platform=iOS,id=$device" -destination-timeout 20)
+  team=$("${build[@]}" -showBuildSettings -json |
+    jq -r '.[] | select(.target == "Booth") | .buildSettings.DEVELOPMENT_TEAM // empty')
+  if [[ -z "$team" ]]; then
+    echo "请先在 Xcode 登录 Apple 账户，为 Booth 选择个人团队，或在 ios/Local.xcconfig 设置 DEVELOPMENT_TEAM。详见 CONTRIBUTING.md。" >&2
+    exit 1
+  fi
+  echo "正在用 Xcode 编译并签名 Booth…"
+  "${build[@]}" -quiet -allowProvisioningUpdates -allowProvisioningDeviceRegistration build
+  xcrun devicectl device install app --device "$device" "$out/Build/Products/Debug-iphoneos/Booth.app"
+  echo "安装完成，请在 iPhone 上打开 Booth。"
+  exit 0
+fi
 if [[ "$1" != run && "$1" != ui-test ]]; then
   exec "${build[@]}" -destination "generic/platform=iOS" CODE_SIGNING_ALLOWED=NO build
 fi

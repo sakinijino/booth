@@ -1,8 +1,19 @@
-name: TestFlight
+name: iOS
 
 on:
   push:
-    tags: ['v*.*.*', 'ios-v*.*.*']
+    branches: [main]
+    paths: &ios_paths
+      - 'ios/**'
+      - 'scripts/booth'
+      - 'scripts/ios*'
+      - 'protos/**'
+      - 'testdata/replay/**'
+      - '.github/testflight/**'
+      - '.github/workflows/testflight.yml'
+  pull_request:
+    branches: [main]
+    paths: *ios_paths
   workflow_dispatch:
     inputs:
       version:
@@ -10,7 +21,7 @@ on:
         required: false
         type: string
       upload:
-        description: 'Cloud-sign and upload to App Store Connect'
+        description: 'Sign and upload to TestFlight (main only, requires Apple credentials)'
         type: boolean
         default: false
 
@@ -18,7 +29,7 @@ permissions: {}
 
 jobs:
   archive:
-    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: xcode-27
     timeout-minutes: 25
     permissions:
@@ -31,21 +42,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
+      - name: Check the local installer with simulated device responses
+        run: bash .github/testflight/check-install.sh
       - id: info
         name: Test and verify the iPhone archive
         env:
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
-            echo "::error::TestFlight only accepts commits from main"
-            exit 1
-          }
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            VERSION="${GITHUB_REF_NAME#ios-}"
-            VERSION="${VERSION#v}"
-          elif [[ -z "$VERSION" ]]; then
+          if [[ -z "$VERSION" ]]; then
             VERSION=$(sed -n 's/^[[:space:]]*MARKETING_VERSION = \([0-9.]*\);/\1/p' ios/Booth.xcodeproj/project.pbxproj | sort -u)
           fi
           build="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
@@ -54,19 +59,19 @@ jobs:
           echo "build=$build" >> "$GITHUB_OUTPUT"
           echo "sha256=$(shasum -a 256 "$RUNNER_TEMP/ios/Booth.zip" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
           echo "Verified iPhone archive for Booth $VERSION ($build)." >> "$GITHUB_STEP_SUMMARY"
-      - if: github.event_name == 'push' || inputs.upload
+      - if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ios-archive-${{ steps.info.outputs.build }}
           path: ${{ runner.temp }}/ios/Booth.zip
           if-no-files-found: error
           retention-days: 1
-      - if: github.event_name == 'workflow_dispatch' && !inputs.upload
+      - if: ${{ !inputs.upload }}
         run: echo "Verification only. No signing credentials used or build uploaded." >> "$GITHUB_STEP_SUMMARY"
 
   # A clean runner signs the exact archive. No checkout, project build or test here.
   upload:
-    if: github.event_name == 'push' || inputs.upload
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.upload
     needs: archive
     runs-on: xcode-27
     timeout-minutes: 25
